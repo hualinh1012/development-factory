@@ -6,11 +6,12 @@ disable-model-invocation: true
 
 ## Factory rules
 
-Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory run:
-- Only implement tickets in `ready-for-agent`; set `in-progress` when you start (leave `<!-- factory:implement-attempt N -->`, see [limits](../../../workflows/limits.md)).
-- Work on a new branch, never the default branch. Use the repo's `commands` from `repos.yaml` for tests and lint.
-- Finish with a **draft PR** linked to the ticket (shape: the `pr` skill and [templates/pr.md](../../../templates/pr.md)), meeting the [PR checklist](../../../rules/pr-checklist.md); then set `in-review`. Never merge.
-- Never edit `protected` paths; if the work needs one, stop and set `needs-human`.
+Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory run this skill is step **L4 Implement**:
+- Implement the ticket by the **L3 design comment** on it (the latest one). Where the design is wrong or incomplete, follow the ticket's acceptance criteria and say where you departed in the PR and your summary.
+- Work on a new branch named `factory/<ticket>-<slug>`. Use the repo's `commands` from `repos.yaml` for tests and lint; all green before you push.
+- Finish with a **draft PR** linked to the ticket (shape: the `pr` skill and [templates/pr.md](../../../templates/pr.md)), meeting the [PR checklist](../../../rules/pr-checklist.md).
+- Result: `in-review` with `links.pr`. If the work needs a `protected` path or a decision the design didn't settle, end with `needs-human` and say why.
+- "Ask" below means: decide by the ticket and design, or end with `needs-human`.
 
 Implement the work described by the user in the spec or tickets.
 

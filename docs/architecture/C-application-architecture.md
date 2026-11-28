@@ -62,7 +62,7 @@ flowchart TB
 | **Step definitions** (`workflows/steps.yaml`) | For each step L1–L10: input status, working status, allowed outputs, skill, timeout, allowlist, whether it needs a repo, default mode, model tier |
 | **Step worker** (`bin/factory-step <step> <product>`) | One pass of one step: find candidates, claim one, run it, verify the outcome, release or hand on |
 | **Automation runner** (workflow templates in the factory, deployed in the factory ops repo; GitHub Actions first) | Runs step workers and the supervisor unattended for every product listed in the ops repo: one workflow per step, on schedules (and later forwarded events), scaled out |
-| **Local conductor** (`factory` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session picks and claims tickets and hands each one to a sub-agent running the step's skill |
+| **Local conductor** (`factory` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session claims tickets (`factory-step claim`), hands each one to a sub-agent running the step's skill, and has the worker check the result (`factory-step complete`) |
 | **Supervisor** (`bin/factory-supervise`) | Releases stale claims, unblocks `blocked` tickets, sets `merged` when a person merged, enforces limits, reports to the dashboard |
 | **Tracker adapter** (`trackers/<type>/`) | The only code that talks to a ticket tracker: list by label, claim, swap labels, comment, create, link, close. Uses labels only, never the tracker's workflow or status fields |
 | **Launcher** (`bin/factory-run`) | Start an agent in the right folder with the three layers, the step's skill, allowlist and guardrails; log the run |
@@ -74,7 +74,7 @@ flowchart TB
 | **Skill sync** (`bin/sync-upstream-skills`) | Bring upstream skill changes into the factory's own copies |
 | **Run log** (`runs/*.jsonl`) | One record per run; the local fallback when the dashboard can't be reached |
 | **Factory dashboard** (`dashboard/`) | One small monolithic Python app for all products, with **no database**: it rebuilds its view from the trackers and is kept live by notifications from step workers |
-| **Reporter** (`bin/lib/report.sh`) | After every run: writes the step report as a ticket comment (the record), then notifies the dashboard (best-effort, no retry needed) |
+| **Reporter** (`bin/lib/factory/report.py`) | After every run: writes the step report as a ticket comment (the record), then notifies the dashboard (best-effort, no retry needed) |
 
 ## 3. The step worker
 
@@ -118,7 +118,7 @@ Rules the worker enforces:
 GitHub labels, like most trackers, have no atomic "change only if still X", so a claim is two-phase:
 
 1. **Mark.** Post a claim comment `<!-- factory:claim step=L4 run=<run-id> at=<utc> -->`, then add the working label and remove the input label.
-2. **Verify.** Re-read the ticket. The claim is won only if (a) the working label is present, and (b) this run's claim comment is the earliest one for this step since the ticket entered the input status. A losing run deletes its own claim comment, leaves the labels to the winner, and moves on.
+2. **Verify.** Re-read the ticket. The claim is won only if (a) the working label is present, and (b) this run's claim comment is the earliest one for this step after the ticket's latest `report` or `release` marker (that marker is when it entered the input status). A losing run deletes its own claim comment, leaves the labels to the winner, and moves on.
 
 **Label swaps are not atomic.** Adding one label and removing another are separate API calls on most trackers, so a ticket can briefly carry zero or two factory labels. Every reader (worker, supervisor, dashboard) treats that as *in transition* and skips the ticket for this pass. A swap always adds the new label before removing the old one, so a crash leaves two labels (visible) rather than none (lost). The supervisor repairs tickets left in transition for more than a few minutes, using the latest claim, release or report marker to decide which label is right ([BR-5](B-business-architecture.md#5-business-rules)).
 
@@ -234,22 +234,27 @@ The trade-off: history covers what is in the trackers. Rebuild time grows with t
 
 | Command | Does |
 |---|---|
-| `list --status <s> [--limit n]` | Open tickets with that status, oldest first |
+| `list --status <s> [--limit n]` | Open tickets with that status, oldest first; `none` lists tickets with no factory status (L1's queue) |
 | `get <id>` | Ticket with labels, body, comments and links |
 | `claim <id> --from <s> --to <s> --step <Lx> --run <id>` | Two-phase claim; exits 0 when won, 3 when lost |
 | `release <id> --to <s> --step <Lx> --run <id> --reason <text>` | Undo a claim |
-| `set-status <id> <s>` | Replace the status label |
+| `set-status <id> <s>` | Replace the status label (add the new one, then remove the old) |
 | `comment <id> --body-file <f>` | Add a comment |
 | `create --title … --body-file … --status <s> [--origin <id>] [--fingerprint <f>]` | Create a ticket; refuses if an open ticket has the same fingerprint |
 | `find --fingerprint <f>` | Open tickets with that fingerprint |
+| `close <id> --status done\|wontfix` | Set the final status and close |
+| `ensure-labels` | Create every mapped status and size label (onboarding) |
 
 The adapter reads label names from the workspace labels doc mapping, so callers only use factory status names. Every operation works on labels, comments and open/closed, so a new tracker needs only an adapter, never configuration inside the tracker. `set-status` swaps the status label; `close` is used only for `done` and `wontfix`.
 
-**Launcher.** `factory-run --agent <a> --step <Lx> --ticket <id> --run <run-id> <product>[/<repo>]` (today `--stage`).
+**Launcher.** `factory-run --agent <a> --step <Lx> --ticket <id> --run <run-id> [--tier <t>] <product>[/<repo>]`; `--context-only` prints the run's context for a local-mode sub-agent.
 
 **Agent adapter.** Unchanged (see `adapters/README.md`).
 
 ## 9. What changes from Phase 0
+
+All of this is built; the [build log](../phases/phase-1/build.md) maps each item to its files and lists what is still open.
+
 
 1. `stages.yaml` (5 stages) becomes `steps.yaml` (10 steps plus the supervisor): input, working and output labels, runner, model tier, `max_parallel`.
 2. New: tracker adapter, step worker, automation templates (deployed in the ops repo), local conductor, deterministic supervisor, factory dashboard and reporter.

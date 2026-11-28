@@ -5,7 +5,12 @@ description: "Review the changes since a fixed point (commit, branch, tag, or me
 
 ## Factory rules
 
-Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory review run, judge against the [review rubric](../../../rules/review-rubric.md), post findings as PR review comments, and set the ticket to `approved` or `changes-requested`. Never merge and never push.
+Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory run this skill is step **L5 PR + review**. The fixed point is the PR's base branch; the spec is the ticket **and** its L3 design comment. Judge against the [review rubric](../../../rules/review-rubric.md) and post findings as PR review comments (`gh pr review --comment`, never `--approve`: your verdict is the factory's record).
+
+End with the result:
+- `approved` when nothing blocking remains, with `verdict: {"value": "approve", "sha": <PR head SHA you reviewed>, "merge_risk": "two-way" | "one-way"}`. `one-way` when the change is hard to undo (data migrations, public contract changes, deletions of stored data).
+- `changes-requested` with `verdict: {"value": "request-changes", "sha": <head SHA>}`.
+- `links.pr` set to the PR URL. The worker checks the SHA is still the PR head and posts the signed verdict on the PR; merging (L8) trusts only that.
 
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 

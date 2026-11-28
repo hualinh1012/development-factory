@@ -1,0 +1,6 @@
+# Model per tier for the Codex CLI (C-app §5). Empty means the CLI's own default.
+# Not yet verified against a Codex install; set the model names your account offers.
+tiers:
+  small: ""
+  medium: ""
+  large: ""

@@ -1,0 +1,9 @@
+# Products this factory ops repo serves in automation mode (C-data §1). Changed by PR only.
+products:
+  - name: example-workspace          # must equal the workspace repo's name (bootstrap's folder name)
+    workspace: https://github.com/example/example-workspace.git
+    owner: example                   # GitHub owner the factory App is installed on
+    factory_version: v0.2.0          # factory tag the workflows check out; match the workspace's pin
+    agent: claude                    # claude | codex
+    secret_suffix: EXAMPLE           # dashboard report token secret: FACTORY_DASHBOARD_TOKEN_<suffix>
+    enabled: true

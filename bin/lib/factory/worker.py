@@ -1,0 +1,590 @@
+"""The step worker (C-app §3): one pass of one step for one product.
+
+find candidates → claim one → run it (agent through bin/factory-run, or a script) → validate the
+result → create requested tickets → set the output label → report. Only the worker sets status
+labels (BR-19); agents end their run by writing result.json in the run's result folder.
+"""
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import time
+
+from . import config, githost, markers, report
+from .config import TIERS
+from .trackers import load as load_tracker
+from .trackers.base import now_iso
+
+# Environment the agent must never inherit (D §3, D16).
+SCRUB = ("FACTORY_SIGNING_KEY", "FACTORY_DASHBOARD_TOKEN", "GH_APP_PRIVATE_KEY", "FACTORY_APP_PRIVATE_KEY")
+TRANSIENT = {"intake", "triaging", "designing", "implementing", "reviewing", "fixing", "merging", "harvesting",
+             "testing", "deploying", "verifying"}
+
+
+def new_run_id():
+    return "r-" + secrets.token_hex(4)
+
+
+def work_root():
+    return os.environ.get("FACTORY_WORK_DIR") or os.path.join(os.environ.get("TMPDIR", "/tmp"), "factory-work")
+
+
+class StepError(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, step, product, agent=None, mode="local", run=None, tracker=None):
+        self.step = step
+        self.sdef = config.step_def(step)
+        self.ws = config.Workspace.for_product(product)
+        self.product = product
+        self.agent = agent
+        self.mode = mode
+        self.run = run or new_run_id()
+        self.tracker = tracker or load_tracker(self.ws)
+        self.started = time.time()
+
+    # ------------------------------------------------------------ helpers
+    def _runlog(self, ticket, outcome, status_after=None, claim="won", exit_code=0, model=None, repo=None):
+        report.runlog({"ts": now_iso(),
+                       "run": self.run, "mode": self.mode, "product": self.product, "step": self.step,
+                       "ticket": str(ticket) if ticket else "", "repo": repo or "", "agent": self.agent or "",
+                       "model": model or "", "factory_version": _factory_version(), "claim": claim,
+                       "duration_s": int(time.time() - self.started), "outcome": outcome,
+                       "status_after": status_after or "", "exit_code": exit_code})
+
+    def reports(self, ticket, step=None):
+        rs = markers.in_comments(ticket.get("comments", []), "report", trusted_only=True)
+        return [r for r in rs if step is None or r.get("step") == step]
+
+    def attempts(self, ticket):
+        """Failed runs of this step since the ticket was last handed on."""
+        comments = ticket.get("comments", [])
+        last = -1
+        for i, c in enumerate(comments):
+            if any(m.kind == "report" and m.trusted() for m in markers.parse(c.get("body", ""))):
+                last = i
+        rel = markers.in_comments(comments[last + 1:], "release", trusted_only=True)
+        return sum(1 for r in rel if r.get("step") == self.step)
+
+    def max_attempts(self):
+        if self.step == "L4":
+            return self.ws.policy.limits["implement_attempts"]
+        return int(self.sdef.get("max_attempts", 2))
+
+    def generation(self, ticket):
+        for m in markers.parse(ticket.get("body", "")):
+            if m.kind == "origin" and m.trusted():
+                try:
+                    return int(m.get("generation", 0))
+                except ValueError:
+                    return 0
+        return 0
+
+    def repo_of(self, ticket):
+        for r in reversed(self.reports(ticket)):
+            if r.get("repo") and self.ws.repo(r["repo"]):
+                return r["repo"]
+        for text in [ticket.get("body") or ""] + [c.get("body", "") for c in ticket.get("comments", [])]:
+            m = re.search(r"Target repo:\s*`?([A-Za-z0-9][A-Za-z0-9._-]*)`?", text)
+            if m and self.ws.repo(m.group(1)):
+                return m.group(1)
+        repos = self.ws.repos_yaml.get("repos") or []
+        return repos[0]["name"] if len(repos) == 1 else None
+
+    def pr_of(self, ticket):
+        for r in reversed(self.reports(ticket)):
+            pr = (r.get("links") or {}).get("pr")
+            if pr:
+                return pr
+        return None
+
+    # ------------------------------------------------------------ model tier (C-app §5)
+    def model_for(self, ticket):
+        pol = self.ws.policy.model(self.step)
+        pin = (pol.get("pin") or {}).get(self.agent or "")
+        tier = pol.get("tier") or self.sdef.get("tier", "medium")
+        if tier == "none":
+            return None, None
+        if tier == "by-complexity" or pol.get("by_complexity"):
+            mapping = pol.get("by_complexity") or {"low": "small", "medium": "medium", "high": "large"}
+            tier = "medium"
+            if self.step == "L4":
+                designs = [r.get("design") for r in self.reports(ticket, "L3") if r.get("design")]
+                if designs:
+                    d = designs[-1]
+                    tier = mapping.get(d.get("complexity"), "medium")
+                    if tier == "small" and int(d.get("open_points") or 0) > 0:
+                        tier = "medium"
+            elif self.step == "L6":
+                prior = [r.get("model", "") for r in self.reports(ticket) if r.get("step") in ("L4", "L6")]
+                prior = [p[5:] for p in prior if p.startswith("tier:") and p[5:] in TIERS]
+                if prior:
+                    tier = max(prior, key=TIERS.index)
+        if tier not in TIERS:
+            tier = "medium"
+        tier = TIERS[min(len(TIERS) - 1, TIERS.index(tier) + self.attempts(ticket))]  # escalate on retry
+        return tier, pin
+
+    # ------------------------------------------------------------ pass
+    def run_pass(self, ticket_id=None):
+        mode = self.ws.policy.mode(self.step)
+        if mode == "off" or (mode == "human" and not self.sdef.get("on_human")):
+            self._runlog(None, "nothing-to-do", claim="none")
+            return {"outcome": "nothing-to-do", "reason": f"step mode is {mode}"}
+        if self.sdef.get("batch"):
+            return self.batch_pass(mode)
+        ticket = self.claim_one(ticket_id)
+        if not ticket:
+            self._runlog(None, "nothing-to-do", claim="none")
+            return {"outcome": "nothing-to-do"}
+        return self.execute(ticket, mode)
+
+    def claim_one(self, ticket_id=None):
+        inp, wk = self.sdef["input"][0], self.sdef["working"][0]
+        cands = self.tracker.list(inp, limit=20)
+        if ticket_id:
+            cands = [t for t in cands if t["id"] == str(ticket_id)]
+        for t in cands:
+            if self.tracker.claim(t["id"], inp, wk, self.step, self.run):
+                return self.tracker.get(t["id"])
+            self._runlog(t["id"], "lost-claim", claim="lost")
+        return None
+
+    def execute(self, ticket, mode=None):
+        mode = mode or self.ws.policy.mode(self.step)
+        inp = self.sdef["input"][0]
+        if mode == "human":
+            return self.hand_on(ticket, {"outcome": "to-human", "label": self.sdef["on_human"],
+                                         "summary": f"The product's policy says a person does {self.step} "
+                                                    f"{self.sdef['name']}."}, inp)
+        if self.step == "L6":
+            cycles = sum(1 for r in self.reports(ticket, "L6") if r.get("label_after") == "in-review")
+            if cycles >= self.ws.policy.limits["review_cycles"]:
+                return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
+                                             "summary": f"Review loop cap reached ({cycles} fix cycles)."}, inp)
+        if self.sdef["runner"] == "script":
+            try:
+                result = getattr(self, "script_" + self.step)(ticket)
+            except Exception as e:  # noqa: BLE001 - a script failure releases the claim
+                return self.fail(ticket, f"{type(e).__name__}: {e}")
+            return self.hand_on(ticket, result, inp)
+        return self.run_agent(ticket)
+
+    # ------------------------------------------------------------ agent runs
+    def prepare(self, ticket):
+        """Run folder, target folder and model for an agent run. Used by the pass and the local conductor."""
+        rd = os.path.join(work_root(), self.product, self.run)
+        res = os.path.join(rd, "result")
+        os.makedirs(res, exist_ok=True)
+        repo = self.repo_of(ticket) if self.sdef.get("needs_repo") else None
+        if self.sdef.get("needs_repo") and not repo:
+            raise StepError("the ticket names no target repo (L2 records it)")
+        tier, pin = self.model_for(ticket)
+        info = {"run": self.run, "step": self.step, "product": self.product, "ticket": ticket["id"],
+                "title": ticket.get("title", ""), "repo": repo, "tier": tier, "model": pin,
+                "result_dir": res, "skill": self.sdef["skill"],
+                "folder": self.ws.repo_dir(repo) if repo else self.ws.path,
+                "input": self.sdef["input"][0], "working": self.sdef["working"][0], "started": time.time()}
+        with open(os.path.join(rd, "claim.json"), "w") as f:
+            json.dump(info, f, indent=1)
+        return info
+
+    def run_agent(self, ticket):
+        try:
+            info = self.prepare(ticket)
+        except StepError as e:
+            return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human", "summary": str(e)},
+                                self.sdef["input"][0])
+        if not self.agent:
+            return self.fail(ticket, "no agent given for an agent step", info)
+        cmd = [os.path.join(config.FACTORY, "bin", "factory-run"), "--agent", self.agent, "--step", self.step,
+               "--ticket", ticket["id"], "--run", self.run]
+        if info["tier"]:
+            cmd += ["--tier", info["tier"]]
+        if info["model"]:
+            cmd += ["--model", info["model"]]
+        cmd.append(self.product + ("/" + info["repo"] if info["repo"] else ""))
+        env = {k: v for k, v in os.environ.items() if k not in SCRUB}
+        env.update(FACTORY_RESULT_DIR=info["result_dir"], FACTORY_WORKER="1",
+                   FACTORY_PRODUCTS_DIR=config.products_dir())
+        code = subprocess.run(cmd, env=env).returncode
+        if code == 124:
+            return self.fail(ticket, "the run hit its time limit", info, outcome="timeout")
+        if code == 127:
+            return self.fail(ticket, f"agent '{self.agent}' is not installed", info, outcome="agent-missing")
+        return self.complete(ticket, info, exit_code=code)
+
+    def complete(self, ticket, info, exit_code=0):
+        """Validate the agent's result.json and hand the ticket on, or release it."""
+        ticket = self.tracker.get(ticket["id"])
+        if ticket["in_transition"] or ticket["status"] != info["working"]:
+            self._runlog(ticket["id"], "lost-claim", claim="lost")
+            return {"outcome": "lost-claim", "reason": f"ticket is now {ticket['status']}"}
+        path = os.path.join(info["result_dir"], "result.json")
+        if exit_code != 0 and not os.path.isfile(path):
+            return self.fail(ticket, f"the agent exited with code {exit_code} and wrote no result", info)
+        try:
+            result = json.load(open(path))
+            self.validate(result, ticket, info)
+        except (OSError, ValueError, StepError) as e:
+            return self.fail(ticket, f"invalid result.json: {e}", info)
+        return self.hand_on(ticket, result, info["input"], info)
+
+    def validate(self, r, ticket, info):
+        if not isinstance(r, dict):
+            raise StepError("not a JSON object")
+        allowed = set(self.sdef["outputs"]) | {"needs-human"}
+        if r.get("label") not in allowed:
+            raise StepError(f"label '{r.get('label')}' is not an output of {self.step} ({', '.join(sorted(allowed))})")
+        if not r.get("summary"):
+            sm = os.path.join(info["result_dir"], "summary.md")
+            r["summary"] = open(sm).read().strip() if os.path.isfile(sm) else ""
+        if not r["summary"]:
+            raise StepError("summary is empty")
+        r.setdefault("outcome", "to-human" if r["label"] in ("needs-human",) else "handed-on")
+        lab = r["label"]
+        if self.step == "L2" and lab == "ready-for-agent":
+            if not self.ws.repo(r.get("repo") or ""):
+                raise StepError("ready-for-agent needs `repo`, one of the repos in repos.yaml")
+            if r.get("size") not in config.steps_config()["sizes"]:
+                raise StepError("ready-for-agent needs `size` (XS, S, M, L)")
+        if self.step == "L3" and lab == "planned":
+            d = r.get("design") or {}
+            if d.get("complexity") not in ("low", "medium", "high"):
+                raise StepError("planned needs design.complexity (low, medium, high)")
+            d["open_points"] = int(d.get("open_points") or 0)
+        if self.step == "L3" and lab == "blocked" and not r.get("blocked_by"):
+            raise StepError("blocked needs blocked_by (ticket ids)")
+        if self.step == "L4" and lab == "in-review" and not (r.get("links") or {}).get("pr"):
+            raise StepError("in-review needs links.pr")
+        if self.step == "L5" and lab in ("approved", "changes-requested"):
+            v = r.get("verdict") or {}
+            want = "approve" if lab == "approved" else "request-changes"
+            if v.get("value") != want or not v.get("sha"):
+                raise StepError(f"{lab} needs verdict.value={want} and verdict.sha")
+            if lab == "approved" and v.get("merge_risk") not in ("two-way", "one-way"):
+                raise StepError("approved needs verdict.merge_risk (two-way or one-way)")
+            pr = (r.get("links") or {}).get("pr") or self.pr_of(ticket)
+            if not pr:
+                raise StepError("no PR to attach the verdict to")
+            r.setdefault("links", {})["pr"] = pr
+            if pr.startswith("https://"):
+                head = githost.pr_info(pr)["head"]
+                if head != v["sha"]:
+                    raise StepError(f"verdict is for {v['sha'][:7]} but the PR head is {str(head)[:7]}")
+        for i, c in enumerate(r.get("create_tickets") or []):
+            if not c.get("title"):
+                raise StepError(f"create_tickets[{i}] has no title")
+            if self.step in ("L7", "L9", "L10") and not c.get("fingerprint"):
+                raise StepError(f"create_tickets[{i}] needs a fingerprint")
+            if c.get("body_file"):
+                p = os.path.realpath(os.path.join(info["result_dir"], c["body_file"]))
+                if not p.startswith(os.path.realpath(info["result_dir"]) + os.sep):
+                    raise StepError(f"create_tickets[{i}].body_file must be inside the result folder")
+                c["body"] = open(p).read()
+
+    # ------------------------------------------------------------ hand on / fail
+    def hand_on(self, ticket, r, label_before, info=None):
+        tid = ticket["id"]
+        lab, summary = r["label"], r.get("summary", "").strip()
+        extra, notes = {}, []
+        # mechanical gates on L2's decision (BR-2, BR-6, BR-10)
+        if self.step == "L2":
+            if lab == "needs-info":
+                rounds = sum(1 for x in self.reports(ticket, "L2") if x.get("label_after") == "needs-info")
+                if rounds >= self.ws.policy.limits["clarification_rounds"]:
+                    lab, r["outcome"] = "needs-human", "to-human"
+                    notes.append(f"Clarification limit reached ({rounds} rounds).")
+            if lab == "ready-for-agent":
+                if r.get("size") not in self.ws.policy.eligible_sizes:
+                    lab = "ready-for-human"
+                    notes.append(f"Size {r.get('size')} is not eligible for agents "
+                                 f"({'/'.join(self.ws.policy.eligible_sizes)}).")
+                if self.generation(ticket) > self.ws.policy.limits["generation"]:
+                    lab = "ready-for-human"
+                    notes.append(f"Generation {self.generation(ticket)} is above the limit "
+                                 f"{self.ws.policy.limits['generation']}.")
+            if r.get("size") in config.steps_config()["sizes"]:
+                old = [lb for lb in ticket.get("labels", []) if lb in self.ws.size_of_label]
+                self.tracker.add_labels(tid, [self.ws.labels["size:" + r["size"]]])
+                for lb in old:
+                    if lb != self.ws.labels["size:" + r["size"]]:
+                        self.tracker._remove_label(tid, lb)
+        if r.get("design"):
+            extra["design"] = r["design"]
+        if r.get("blocked_by"):
+            extra["blocked_by"] = [str(x) for x in r["blocked_by"]]
+        if r.get("verdict"):
+            extra["verdict"] = r["verdict"]
+            pr = r["links"]["pr"]
+            if pr.startswith("https://"):
+                githost.comment(pr, f"**Factory verdict:** {r['verdict']['value']} on `{r['verdict']['sha'][:7]}` "
+                                    f"(run `{self.run}`)\n" + markers.fmt(
+                                        "verdict", value=r["verdict"]["value"], sha=r["verdict"]["sha"],
+                                        risk=r["verdict"].get("merge_risk"), run=self.run))
+        created = []
+        gen = self.generation(ticket) + 1
+        for c in r.get("create_tickets") or []:
+            status = c.get("status", "none") if self.step == "L2" and c.get("status") in ("triage",) else "none"
+            body = (c.get("body") or "") + f"\n\nCreated by {self.step} {self.sdef['name']} from #{tid}.\n"
+            nid, fresh = self.tracker.create(c["title"], body, status, c.get("fingerprint"), origin=tid,
+                                             step=self.step, generation=gen, extra_labels=[f"from:{self.step}"])
+            created.append({"id": nid, "created": fresh})
+        if notes:
+            summary = (summary + "\n\n" + " ".join(notes)).strip()
+        repo = (r.get("repo") if self.step == "L2" else None) or (info or {}).get("repo") or self.repo_of(ticket) \
+            if (self.sdef.get("needs_repo") or self.step == "L2") else None
+        model = f"tier:{info['tier']}" if info and info.get("tier") else (info or {}).get("model")
+        text, data = report.build(self.step, self.run, self.mode, r.get("outcome", "handed-on"), label_before, lab,
+                                  summary, agent=self.agent if info else None, model=model,
+                                  links=r.get("links"), created=created,
+                                  duration_s=int(time.time() - self.started), repo=repo, extra=extra)
+        self.tracker.comment(tid, text)
+        if lab in ("done", "wontfix"):
+            self.tracker.close(tid, lab)
+        else:
+            self.tracker.set_status(tid, lab)
+        report.notify(self.product, tid, ticket.get("title", ""), data, summary)
+        self._runlog(tid, r.get("outcome", "handed-on"), lab, model=model, repo=repo)
+        self._cleanup(info)
+        return {"outcome": r.get("outcome", "handed-on"), "ticket": tid, "label": lab, "run": self.run,
+                "created": created}
+
+    def fail(self, ticket, reason, info=None, outcome="failed"):
+        tid = ticket["id"]
+        n = self.attempts(self.tracker.get(tid)) + 1
+        inp = self.sdef["input"][self.sdef["working"].index(ticket["status"])] \
+            if ticket.get("status") in self.sdef["working"] else self.sdef["input"][0]
+        if n >= self.max_attempts():
+            r = self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
+                                      "summary": f"{self.step} failed {n} time(s), the limit; last error: {reason}"},
+                             inp, info)
+            r["reason"] = reason
+            return r
+        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n)
+        _, data = report.build(self.step, self.run, self.mode, outcome, None, inp, reason, agent=self.agent)
+        report.notify(self.product, tid, ticket.get("title", ""), data, reason)
+        self._runlog(tid, outcome, inp, exit_code=1)
+        self._cleanup(info)
+        return {"outcome": outcome, "ticket": tid, "label": inp, "reason": reason, "attempt": n}
+
+    def _cleanup(self, info):
+        if info and os.environ.get("FACTORY_KEEP_WORK") != "1":
+            shutil.rmtree(os.path.dirname(info["result_dir"]), ignore_errors=True)
+
+    # ------------------------------------------------------------ script steps
+    def script_L1(self, ticket):
+        """Intake: drop duplicates (same fingerprint, or same title as an older open ticket)."""
+        fps = [m["value"] for m in markers.parse(ticket.get("body", "")) if m.kind == "fingerprint"]
+        for fp in fps:
+            older = [t for t in self.tracker.find(fp) if t["id"] != ticket["id"] and _older(t, ticket)]
+            if older:
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{older[0]['id']}"},
+                        "summary": f"Duplicate of #{older[0]['id']} (same fingerprint)."}
+        norm = _norm_title(ticket.get("title", ""))
+        for t in self.tracker.list_all():
+            if t["id"] != ticket["id"] and _norm_title(t.get("title", "")) == norm and _older(t, ticket) \
+                    and t.get("status") not in ("intake",):
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{t['id']}"},
+                        "summary": f"Duplicate of #{t['id']} (same title)."}
+        return {"label": "triage", "outcome": "handed-on", "summary": "New ticket queued for triage."}
+
+    def script_L8(self, ticket):
+        """Merge under the factory policy only when every BR-8 condition holds."""
+        pr = self.pr_of(ticket)
+        why = []
+        if not pr:
+            return {"label": "needs-human", "outcome": "to-human", "summary": "No PR is recorded for this ticket."}
+        info = githost.pr_info(pr)
+        if info["state"] == "MERGED":
+            return {"label": "merged", "outcome": "handed-on", "links": {"pr": pr}, "summary": "Already merged."}
+        if not os.environ.get("FACTORY_SIGNING_KEY"):
+            why.append("no signing key, so the factory verdict can't be trusted")
+        verdicts = [(c, m) for c in info["comments"] for m in markers.parse(c["body"])
+                    if m.kind == "verdict" and m.trusted()]
+        v, v_at = (verdicts[-1][1], verdicts[-1][0]["at"]) if verdicts else (None, None)
+        if not v or v.get("value") != "approve" or v.get("sha") != info["head"]:
+            why.append("no approving L5 verdict on the current head commit")
+        elif v.get("risk") != "two-way":
+            why.append("the change is a one-way door")
+        if not githost.checks_green(info):
+            why.append("required checks are not all green")
+        size = self.tracker.size(ticket)
+        if size not in self.ws.policy.eligible_sizes:
+            why.append(f"size {size} is not eligible")
+        repo = self.repo_of(ticket)
+        hits = [f for f in info["files"] if config.glob_match(f, self.ws.protected_globs(repo))]
+        if hits:
+            why.append(f"touches protected paths ({', '.join(hits[:3])})")
+        for rv in info["reviews"]:
+            if rv["state"] == "CHANGES_REQUESTED" and (not v_at or (rv["at"] or "") > v_at):
+                why.append(f"{rv['author']} requested changes")
+        if why:
+            return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
+                    "summary": "A person must merge: " + "; ".join(why) + "."}
+        if info["draft"]:
+            githost.mark_ready(pr)
+        githost.merge(pr, info["head"])
+        return {"label": "merged", "outcome": "handed-on", "links": {"pr": pr},
+                "summary": f"Merged {pr} at `{info['head'][:7]}` under the product's factory merge policy."}
+
+    def script_L9(self, ticket):
+        repo = self.repo_of(ticket)
+        r = self.ws.repo(repo or "") or {}
+        cmd = (r.get("commands") or {}).get("e2e") or (r.get("commands") or {}).get("test")
+        if not cmd:
+            return {"label": "ready-to-deploy", "outcome": "handed-on",
+                    "summary": f"Repo {repo} defines no e2e or test command; nothing to run."}
+        d = self.ws.repo_dir(repo)
+        subprocess.run(["git", "-C", d, "pull", "-q", "--ff-only"], capture_output=True)
+        ok, out = _sh(cmd, d, self.sdef["timeout_min"] * 60)
+        if ok:
+            return {"label": "ready-to-deploy", "outcome": "handed-on", "summary": f"`{cmd}` passed in {repo}."}
+        res = {"label": "test-failed", "outcome": "handed-on",
+               "summary": f"`{cmd}` failed in {repo}; a failure ticket was filed.",
+               "create_tickets": [{"title": f"Automated tests fail in {repo} after #{ticket['id']}",
+                                   "body": f"`{cmd}` failed after #{ticket['id']} merged.\n\n```\n{out[-3000:]}\n```",
+                                   "fingerprint": f"repo:{repo}|test:{cmd}"}]}
+        return self._diagnose(ticket, res, out)
+
+    def _diagnose(self, ticket, res, output):
+        """Optional agent pass that writes better failure tickets (agent_on_failure)."""
+        if not (self.sdef.get("agent_on_failure") and self.agent):
+            return res
+        info = self.prepare(ticket)
+        with open(os.path.join(info["result_dir"], "failure.log"), "w") as f:
+            f.write(output[-20000:])
+        cmd = [os.path.join(config.FACTORY, "bin", "factory-run"), "--agent", self.agent, "--step", self.step,
+               "--ticket", ticket["id"], "--run", self.run, "--tier", info["tier"] or "small", self.product
+               + ("/" + info["repo"] if info["repo"] else "")]
+        env = {k: v for k, v in os.environ.items() if k not in SCRUB}
+        env.update(FACTORY_RESULT_DIR=info["result_dir"], FACTORY_WORKER="1")
+        subprocess.run(cmd, env=env)
+        try:
+            ag = json.load(open(os.path.join(info["result_dir"], "result.json")))
+            tickets = [c for c in ag.get("create_tickets") or [] if c.get("title") and c.get("fingerprint")]
+            for c in tickets:
+                if c.get("body_file"):
+                    p = os.path.realpath(os.path.join(info["result_dir"], c["body_file"]))
+                    if p.startswith(os.path.realpath(info["result_dir"]) + os.sep):
+                        c["body"] = open(p).read()
+            if tickets:
+                res["create_tickets"] = tickets
+            if ag.get("summary"):
+                res["summary"] = res["summary"] + "\n\n" + ag["summary"]
+        except (OSError, ValueError):
+            pass
+        return res
+
+    # ------------------------------------------------------------ L10 batch
+    def batch_pass(self, mode):
+        deploy_cfg = self.ws.deploy_cfg
+        out = {"outcome": "nothing-to-do", "deployed": [], "verified": [], "failed": [], "to_human": []}
+        batch = self._claim_all("ready-to-deploy", "deploying")
+        if batch:
+            if mode == "human" or not deploy_cfg.get("command") or not deploy_cfg.get("verify"):
+                why = "the product's policy says a person deploys" if mode == "human" else \
+                    "the product defines no deploy and verify commands"
+                for t in batch:
+                    self.hand_on(t, {"label": "awaiting-deploy", "outcome": "to-human",
+                                     "summary": f"Waiting for a person to deploy: {why}. Set `deployed` "
+                                                f"when it's out; the factory then verifies it."}, "ready-to-deploy")
+                    out["to_human"].append(t["id"])
+            else:
+                bid = "b-" + secrets.token_hex(3)
+                ok, log = _sh(deploy_cfg["command"], self.ws.path, self.sdef["timeout_min"] * 60)
+                ids = ",".join(t["id"] for t in batch)
+                for t in batch:
+                    if ok:
+                        self.tracker.comment(t["id"], markers.fmt("batch", id=bid, tickets=ids))
+                        self.hand_on(t, {"label": "deployed", "outcome": "handed-on",
+                                         "summary": f"Deployed in batch `{bid}` with #{ids.replace(',', ', #')}."},
+                                     "ready-to-deploy")
+                        out["deployed"].append(t["id"])
+                    else:
+                        out["failed"].append(t["id"])
+                if not ok:
+                    self._incident(batch, "ready-to-deploy", "deploy", log)
+        ver = self._claim_all("deployed", "verifying")
+        if ver:
+            cmd = deploy_cfg.get("verify")
+            if not cmd:
+                for t in ver:
+                    self.hand_on(t, {"label": "needs-human", "outcome": "to-human",
+                                     "summary": "The product defines no verify command, so the deploy can't be "
+                                                "verified."}, "deployed")
+                    out["to_human"].append(t["id"])
+            else:
+                ok, log = _sh(cmd, self.ws.path, self.sdef["timeout_min"] * 60)
+                if ok:
+                    for t in ver:
+                        self.hand_on(t, {"label": "done", "outcome": "handed-on",
+                                         "summary": f"Verified with `{cmd}`."}, "deployed")
+                        out["verified"].append(t["id"])
+                else:
+                    rb = deploy_cfg.get("rollback")
+                    if rb:
+                        rok, rlog = _sh(rb, self.ws.path, self.sdef["timeout_min"] * 60)
+                        log += f"\n\nrollback `{rb}`: {'ok' if rok else 'FAILED'}\n{rlog[-2000:]}"
+                    self._incident(ver, "deployed", "verify", log)
+                    out["failed"] += [t["id"] for t in ver]
+        if batch or ver:
+            out["outcome"] = "handed-on" if not out["failed"] else "failed"
+        else:
+            self._runlog(None, "nothing-to-do", claim="none")
+        return out
+
+    def _claim_all(self, inp, wk):
+        won = []
+        for t in self.tracker.list(inp, limit=200):
+            if self.tracker.claim(t["id"], inp, wk, self.step, self.run):
+                won.append(self.tracker.get(t["id"]))
+        return won
+
+    def _incident(self, tickets, label_before, phase, log):
+        ids = ", ".join("#" + t["id"] for t in tickets)
+        res = {"label": "deploy-failed", "outcome": "handed-on",
+               "summary": f"The {phase} failed for {ids}; an incident ticket was filed.",
+               "create_tickets": [{"title": f"{self.product}: {phase} failed for {ids}",
+                                   "body": f"The {phase} command failed.\n\n```\n{log[-3000:]}\n```",
+                                   "fingerprint": f"product:{self.product}|check:{phase}"}]}
+        res = self._diagnose(tickets[0], res, log)
+        first = True
+        for t in tickets:
+            r = dict(res)
+            if not first:
+                r["create_tickets"] = []
+            self.hand_on(t, r, label_before)
+            first = False
+
+
+def _sh(cmd, cwd, timeout):
+    try:
+        p = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode == 0, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired:
+        return False, f"timed out after {timeout}s"
+
+
+def _older(a, b):
+    return (a.get("created_at") or "", _n(a["id"])) < (b.get("created_at") or "", _n(b["id"]))
+
+
+def _n(x):
+    try:
+        return int(x)
+    except ValueError:
+        return 0
+
+
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def _factory_version():
+    r = subprocess.run(["git", "-C", config.FACTORY, "describe", "--tags", "--always"], capture_output=True, text=True)
+    return r.stdout.strip() or "unknown"

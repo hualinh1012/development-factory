@@ -1,0 +1,246 @@
+# Machine-readable step definitions (architecture 1.0, C-app §2). Read by bin/factory-step,
+# bin/factory-run, bin/factory-supervise, the dashboard and the ops-repo workflow renderer.
+# The human view is workflows/steps.md; business meaning is in docs/architecture.
+#
+# Per step:
+#   name            display name
+#   input           status(es) the step consumes ("none" = no factory status)
+#   working         status set while a run holds the claim (one per input, same order)
+#   outputs         statuses the step may hand on to (needs-human is always allowed)
+#   runner          agent | script
+#   skill           skill folder under .agents/skills (agent runs, or agent fallback of a script)
+#   needs_repo      the run works inside the ticket's target repo
+#   edit            the agent may edit files in its working folder
+#   mode            default product mode: factory | human | off
+#   tier            default model tier: small | medium | large | none | by-complexity
+#   timeout_min     run time limit; a claim older than this is stale (BR-3)
+#   max_attempts    failed runs before the ticket goes to needs-human (BR-6)
+#   max_parallel    workers per product at once in automation mode
+#   batch           the step claims every ticket in its input status in one pass (L10)
+#   commands        command prefixes an agent run may execute (adapters turn this into an allowlist)
+#   repo_commands   also allow the target repo's `commands` from repos.yaml
+#   token           GitHub App installation-token permissions for automation mode (D §3)
+#   on_human        status a claimed ticket moves to when the product's mode for the step is human
+
+statuses:
+  none: {kind: queue, consumer: L1}
+  intake: {kind: working, consumer: L1}
+  triage: {kind: queue, consumer: L2}
+  triaging: {kind: working, consumer: L2}
+  needs-info: {kind: waiting, consumer: reporter}
+  ready-for-agent: {kind: queue, consumer: L3}
+  ready-for-human: {kind: waiting, consumer: people}
+  designing: {kind: working, consumer: L3}
+  blocked: {kind: waiting, consumer: supervisor}
+  planned: {kind: queue, consumer: L4}
+  implementing: {kind: working, consumer: L4}
+  in-review: {kind: queue, consumer: L5}
+  reviewing: {kind: working, consumer: L5}
+  changes-requested: {kind: queue, consumer: L6}
+  fixing: {kind: working, consumer: L6}
+  approved: {kind: queue, consumer: L8}
+  merging: {kind: working, consumer: L8}
+  awaiting-merge: {kind: waiting, consumer: reviewer}
+  merged: {kind: queue, consumer: L7}
+  harvesting: {kind: working, consumer: L7}
+  ready-to-test: {kind: queue, consumer: L9}
+  testing: {kind: working, consumer: L9}
+  test-failed: {kind: waiting, consumer: people}
+  ready-to-deploy: {kind: queue, consumer: L10}
+  deploying: {kind: working, consumer: L10}
+  awaiting-deploy: {kind: waiting, consumer: operator}
+  deployed: {kind: queue, consumer: L10}
+  verifying: {kind: working, consumer: L10}
+  deploy-failed: {kind: waiting, consumer: operator}
+  needs-human: {kind: waiting, consumer: product-owner}
+  wontfix: {kind: final, consumer: none}
+  done: {kind: final, consumer: none}
+
+sizes: [XS, S, M, L]
+
+limits:                      # factory values; a product may only lower them (BR-6, BR-13)
+  review_cycles: 3
+  implement_attempts: 2
+  ci_fix_attempts: 2
+  clarification_rounds: 3
+  run_minutes: 60
+  generation: 2              # BR-10: factory-made tickets above this go to ready-for-human
+
+order: [L1, L2, L3, L4, L5, L6, L8, L7, L9, L10]
+
+steps:
+  L1:
+    name: Intake
+    input: [none]
+    working: [intake]
+    outputs: [triage, wontfix]
+    runner: script
+    skill: intake
+    needs_repo: false
+    edit: false
+    mode: factory
+    tier: small
+    timeout_min: 10
+    max_attempts: 2
+    max_parallel: 1
+    token: {issues: write}
+    commands: []
+  L2:
+    name: Triage / grill
+    input: [triage]
+    working: [triaging]
+    outputs: [needs-info, ready-for-agent, ready-for-human, wontfix]
+    runner: agent
+    skill: triage
+    needs_repo: false
+    edit: false
+    mode: factory
+    tier: medium
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 2
+    token: {issues: write}
+    commands: ["gh issue view", "gh issue list", "gh issue comment", "gh search issues", "git log", "git show"]
+  L3:
+    name: Pickup + technical design
+    input: [ready-for-agent]
+    working: [designing]
+    outputs: [planned, blocked]
+    runner: agent
+    skill: design
+    needs_repo: true
+    edit: false
+    mode: factory
+    tier: large
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 2
+    token: {issues: write, contents: read}
+    commands: ["gh issue view", "gh issue list", "gh issue comment", "git log", "git show", "git diff", "git grep"]
+  L4:
+    name: Implement
+    input: [planned]
+    working: [implementing]
+    outputs: [in-review]
+    runner: agent
+    skill: implement
+    needs_repo: true
+    edit: true
+    mode: factory
+    tier: by-complexity
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 2
+    repo_commands: true
+    token: {issues: write, contents: write, pull_requests: write}
+    commands: ["git status", "git diff", "git log", "git add", "git commit", "git switch -c", "git push -u origin", "gh pr create", "gh pr view", "gh issue view", "gh issue comment"]
+  L5:
+    name: PR + review
+    input: [in-review]
+    working: [reviewing]
+    outputs: [approved, changes-requested]
+    runner: agent
+    skill: code-review
+    needs_repo: true
+    edit: false
+    mode: factory
+    tier: large
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 2
+    repo_commands: true
+    token: {issues: write, contents: read, pull_requests: write}
+    commands: ["git diff", "git log", "git fetch", "gh pr view", "gh pr diff", "gh pr checks", "gh pr review --comment", "gh pr comment", "gh issue view"]
+  L6:
+    name: Fix comments
+    input: [changes-requested]
+    working: [fixing]
+    outputs: [in-review]
+    runner: agent
+    skill: feedback
+    needs_repo: true
+    edit: true
+    mode: factory
+    tier: by-complexity
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 2
+    repo_commands: true
+    token: {issues: write, contents: write, pull_requests: write}
+    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "gh pr checkout", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh issue view", "gh issue comment"]
+  L8:
+    name: Merge
+    input: [approved]
+    working: [merging]
+    outputs: [merged, awaiting-merge]
+    runner: script
+    skill: merge
+    needs_repo: true
+    edit: false
+    mode: human
+    on_human: awaiting-merge
+    tier: none
+    timeout_min: 15
+    max_attempts: 2
+    max_parallel: 1
+    token: {issues: write, contents: write, pull_requests: write}
+    commands: []
+  L7:
+    name: Feedback + tech debt
+    input: [merged]
+    working: [harvesting]
+    outputs: [ready-to-test]
+    runner: agent
+    skill: harvest
+    needs_repo: true
+    edit: false
+    mode: factory
+    tier: small
+    timeout_min: 30
+    max_attempts: 2
+    max_parallel: 2
+    token: {issues: write, contents: read, pull_requests: read}
+    commands: ["gh pr view", "gh pr diff", "gh issue view", "gh issue list", "git log", "git show"]
+  L9:
+    name: Automated tests
+    input: [ready-to-test]
+    working: [testing]
+    outputs: [ready-to-deploy, test-failed]
+    runner: script
+    skill: verify-tests
+    agent_on_failure: true
+    needs_repo: true
+    edit: false
+    mode: factory
+    tier: small
+    timeout_min: 60
+    max_attempts: 2
+    max_parallel: 1
+    token: {issues: write, contents: read, checks: read}
+    commands: ["gh issue view", "gh issue list", "git log", "git show"]
+  L10:
+    name: Deploy + verify
+    input: [ready-to-deploy, deployed]
+    working: [deploying, verifying]
+    outputs: [deployed, done, deploy-failed]
+    runner: script
+    skill: deploy
+    agent_on_failure: true
+    needs_repo: false
+    edit: false
+    mode: human
+    on_human: awaiting-deploy
+    batch: true
+    tier: medium
+    timeout_min: 60
+    max_attempts: 1
+    max_parallel: 1
+    token: {issues: write, contents: read, actions: write}
+    commands: ["gh issue view", "gh issue list", "gh run view", "gh run list"]
+
+supervisor:
+  name: Supervisor
+  runner: script
+  transition_grace_min: 5
+  max_parallel: 1
+  token: {issues: write, pull_requests: read}

@@ -9,9 +9,10 @@ disable-model-invocation: true
 ## Factory rules
 
 Read [the factory preamble](../_shared/factory-preamble.md) first. When the repo is a factory **workspace** (it holds product docs and lists code repos, rather than holding code), this skill must leave it satisfying the [workspace contract](../../../contract/workspace-contract.md):
-- Also write `repos.yaml` from [templates/repos.yaml](../../../templates/repos.yaml): ask for the product name and each repo's URL, branch, `owns` areas, `protected` globs and test command. Pin `factory_version` to the factory's current tag.
+- Also write `repos.yaml` from [templates/repos.yaml](../../../templates/repos.yaml) (contract v2): ask for the product name, the tracker (`tracker.type` and its repo), each repo's URL, branch, `owns` areas, `protected` globs, test and e2e commands, and the product's deploy, verify and rollback commands if it has them. Pin `factory_version` to the factory's current tag.
 - In Section B, map **every** factory status and size (the table in the contract), not only the five triage roles. Status labels are exclusive.
-- Make sure `CLAUDE.md` contains `@AGENTS.md`, and add a "Factory" note to `AGENTS.md` saying the workspace follows contract v1 and gets its skills from the factory.
+- Copy `factory-policy.yaml` and `CODEOWNERS` from [the workspace skeleton](../../../templates/workspace-skeleton/) and ask who the factory maintainer is for `CODEOWNERS`. The policy file is theirs: leave its defaults (merge and deploy by a person).
+- Make sure `CLAUDE.md` contains `@AGENTS.md`, and add a "Factory" note to `AGENTS.md` saying the workspace follows contract v2 and gets its skills from the factory.
 - Finish by running the factory's `bin/lib/contract.sh` check (`validate_workspace <dir>`) and fix anything it reports.
 
 Scaffold the per-repo configuration that the engineering skills assume:

@@ -8,16 +8,15 @@ disable-model-invocation: true
 
 ## Factory rules
 
-Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory product tree this skill is the **Triage** stage ([stages](../../../workflows/stages.md)) and these rules extend the role model below:
+Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory product tree this skill is step **L2 Triage / grill** ([steps](../../../workflows/steps.md)); these rules extend the role model below:
 
-- **States are the factory statuses**: `triage` (the upstream `needs-triage` role), `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, and also `in-progress`, `in-review`, `changes-requested`, `approved`, `needs-human`, which later stages set. Use the labels doc for their label strings. They are exclusive: remove the old status label when setting a new one.
-- **Definition of Ready:** check every item of [definition-of-ready.md](../../../rules/definition-of-ready.md). Anything missing → `needs-info` with the triage-notes template.
-- **Route:** pick the target repo from `repos.yaml`, matching the ticket against each repo's `owns` list and the workspace architecture docs. Write `Target repo: <name>` in the agent brief.
-- **Size** it `XS`, `S`, `M` or `L` and apply the size label.
-- **Split** a ticket that needs more than one repo: use the `to-tickets` skill to create per-repo child tickets with explicit order (blocking links), each triaged on its own; the parent stays open as the tracker.
-- **Eligibility:** `ready-for-agent` only when [eligibility.md](../../../rules/eligibility.md) holds (size `XS`/`S`, one repo, no `protected` paths). Otherwise `ready-for-human`, saying why.
-- **Protected paths:** if the work touches a `protected` glob in `repos.yaml`, never `ready-for-agent`; use `ready-for-human`, or `needs-human` when a decision is needed first.
-- **Unattended run** (`bin/factory-run --stage triage`): step 2 ("Wait for direction") and the maintainer questions don't apply. Decide by these rules, post the brief or triage notes, set the status, and end the run.
+- **Roles map to result labels:** `needs-triage` → you are working it; `needs-info` → `needs-info`; `ready-for-agent` → `ready-for-agent`; `ready-for-human` → `ready-for-human`; `wontfix` → `wontfix`. A judgement only a person can make → `needs-human`. The worker applies the label; the upstream "apply the label" steps become your result.
+- **Definition of Ready:** check every item of [definition-of-ready.md](../../../rules/definition-of-ready.md). Anything missing → post the questions as a ticket comment (the triage-notes template) and end with `needs-info`. The worker caps clarification rounds.
+- **Route:** pick the target repo from `repos.yaml`, matching the ticket against each repo's `owns` list and the workspace architecture docs. Put it in the result as `repo`, and write `Target repo: <name>` in the agent brief.
+- **Size** it `XS`, `S`, `M` or `L` in the result's `size`; the worker sets the size label.
+- **Split** a ticket that needs more than one repo: list per-repo children in `create_tickets` with `"status": "triage"`, each body naming its order and the repo; the parent stays open as the tracker.
+- **Eligibility:** `ready-for-agent` only when [eligibility.md](../../../rules/eligibility.md) holds (size `XS`/`S`, one repo, no `protected` paths). Otherwise `ready-for-human`, saying why. The worker re-checks size and generation mechanically.
+- **Unattended run:** step 2 ("Wait for direction") and the maintainer questions don't apply. Decide by these rules, post the brief or triage notes as a comment, and end with the result.
 
 Move issues on the project issue tracker through a small state machine of triage roles.
 

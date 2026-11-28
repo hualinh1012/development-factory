@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """check-protected-path <path>: exit 0 allow, 2 deny when the path matches a protected glob
-of the nearest workspace repos.yaml (global `protected` + the owning repo's `protected`)."""
+of the nearest workspace repos.yaml (global `protected` + the owning repo's `protected`).
+
+During factory runs (FACTORY_RUN=1) it also denies: the factory itself, the workspace files that
+configure the guardrails and the product policy, the CI configuration every product protects by
+default (BR-7), and, in read-only steps (FACTORY_EDIT=false), everything outside the run's result
+folder (FACTORY_RESULT_DIR), which is always writable."""
 import os
 import sys
 
@@ -9,7 +14,17 @@ from common import ALLOW, as_list, deny, find_repos_yaml, glob_match, yaml_json 
 
 FACTORY = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 # Files that configure the guardrails themselves; agents may not edit them during factory runs.
-GUARDRAIL_FILES = ["repos.yaml", "AGENTS.md", "CLAUDE.md", "docs/agents/**", ".gitignore"]
+GUARDRAIL_FILES = ["repos.yaml", "AGENTS.md", "CLAUDE.md", "docs/agents/**", ".gitignore", "factory-policy.yaml",
+                   "CODEOWNERS", ".github/**", "docs/CODEOWNERS"]
+# CI configuration, protected in every product repo during factory runs (BR-7).
+DEFAULT_PROTECTED = [".github/workflows/**", ".github/actions/**", ".gitlab-ci.yml", ".gitlab-ci/**",
+                     ".circleci/**", ".buildkite/**", "Jenkinsfile", "azure-pipelines.yml", ".drone.yml",
+                     "bitbucket-pipelines.yml", "CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"]
+
+
+def _under(path, root):
+    root = os.path.realpath(root)
+    return path == root or path.startswith(root + os.sep)
 
 
 def main():
@@ -17,7 +32,12 @@ def main():
         return ALLOW
     path = os.path.realpath(os.path.abspath(sys.argv[1]))
     in_run = os.environ.get("FACTORY_RUN") == "1"
-    if in_run and (path == FACTORY or path.startswith(FACTORY + os.sep)):
+    result_dir = os.environ.get("FACTORY_RESULT_DIR")
+    if in_run and result_dir and _under(path, result_dir) and not _under(result_dir, FACTORY):
+        return ALLOW
+    if in_run and os.environ.get("FACTORY_EDIT") == "false":
+        deny(f"'{path}': this step may not edit files; write only result.json and summary.md in the result folder")
+    if in_run and _under(path, FACTORY):
         deny(f"'{path}' is part of the factory; agents may not edit it during a factory run")
     ry = find_repos_yaml(os.path.dirname(path))
     if not ry:
@@ -37,6 +57,8 @@ def main():
         for repo in cfg.get("repos") or []:
             if repo.get("name") == name:
                 globs += as_list(repo.get("protected"))
+        if in_run:
+            globs += DEFAULT_PROTECTED
     hit = glob_match(rel, globs)
     if hit:
         deny(f"'{rel}' is protected by '{hit}' in {ry}; a human must make this change")

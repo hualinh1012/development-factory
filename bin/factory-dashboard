@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""factory-dashboard [--host 127.0.0.1] [--port 8787] [--sync 180] [--product P ...] [--once]
+
+Starts the factory dashboard (C-app §7) over every product under products/ (or FACTORY_PRODUCTS_DIR).
+--once rebuilds the view, prints portfolio, pipelines and metrics as JSON, and exits.
+
+Environment: FACTORY_DASHBOARD_TOKENS (JSON {product: token}) or FACTORY_DASHBOARD_TOKENS_FILE for
+report tokens (without them only localhost may report); FACTORY_DASHBOARD_USER and
+FACTORY_DASHBOARD_PASSWORD for a shared viewer login.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "dashboard"))
+import app  # noqa: E402
+
+
+def main():
+    p = argparse.ArgumentParser(prog="factory-dashboard")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8787")))
+    p.add_argument("--sync", type=int, default=180, help="seconds between tracker syncs")
+    p.add_argument("--product", action="append")
+    p.add_argument("--once", action="store_true")
+    a = p.parse_args()
+    if a.once:
+        v = app.View(a.product)
+        v.sync(full=True)
+        print(json.dumps({"portfolio": v.portfolio(),
+                          "pipelines": {x: v.pipeline(x) for x in v.product_names()},
+                          "needs_person": v.needs_person(), "metrics": v.metrics()}, indent=1))
+        return 0
+    app.serve(a.host, a.port, a.sync, a.product)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for factory instruction files, contract doc, workflows and templates.
 
-STATUSES="triage needs-info ready-for-agent ready-for-human in-progress in-review changes-requested approved needs-human wontfix"
+_statuses() { yq '.statuses | keys | .[] | select(. != "none")' "$FACTORY_ROOT/workflows/steps.yaml"; }
 
 test_claude_md_is_shim() { assert_eq "@AGENTS.md" "$(cat "$FACTORY_ROOT/CLAUDE.md")"; }
 
@@ -18,23 +18,31 @@ test_skeleton_passes_contract() {
   assert_exit 0 validate_workspace "$FACTORY_ROOT/templates/workspace-skeleton"
 }
 
-test_stages_yaml_has_five_stages() {
-  assert_eq "triage implement review feedback sweep" "$(yq '.stages | keys | join(" ")' "$FACTORY_ROOT/workflows/stages.yaml")"
+test_steps_yaml_has_ten_steps() {
+  assert_eq "L1 L2 L3 L4 L5 L6 L8 L7 L9 L10" "$(yq '.order | join(" ")' "$FACTORY_ROOT/workflows/steps.yaml")"
+  assert_eq 32 "$(yq '.statuses | length' "$FACTORY_ROOT/workflows/steps.yaml")"
 }
 
-test_stages_have_required_fields() {
-  local s
-  for s in triage implement review feedback sweep; do
-    assert_eq 60 "$(yq ".stages.$s.timeout_min" "$FACTORY_ROOT/workflows/stages.yaml")"
-    [[ "$(yq ".stages.$s.commands | length" "$FACTORY_ROOT/workflows/stages.yaml")" -gt 0 ]] || _fail "$s has no commands"
+test_steps_have_required_fields() {
+  local y="$FACTORY_ROOT/workflows/steps.yaml" s f
+  for s in $(yq '.order[]' "$y"); do
+    for f in name input working outputs runner skill mode tier timeout_min max_attempts max_parallel token; do
+      [[ "$(yq ".steps.$s | has(\"$f\")" "$y")" == true ]] || _fail "$s has no $f"
+    done
+    assert_eq "$(yq ".steps.$s.input | length" "$y")" "$(yq ".steps.$s.working | length" "$y")" "$s input/working"
+    assert_file "$FACTORY_ROOT/.agents/skills/$(yq ".steps.$s.skill" "$y")/SKILL.md"
+    for f in $(yq ".steps.$s.input[], .steps.$s.working[], .steps.$s.outputs[]" "$y"); do
+      [[ "$(yq ".statuses | has(\"$f\")" "$y")" == true ]] || _fail "$s uses unknown status $f"
+    done
   done
-  assert_eq false "$(yq '.stages.triage.edit' "$FACTORY_ROOT/workflows/stages.yaml")"
-  assert_eq workspace "$(yq '.stages.triage.cwd' "$FACTORY_ROOT/workflows/stages.yaml")"
+  assert_eq human "$(yq '.steps.L8.mode' "$y")"
+  assert_eq human "$(yq '.steps.L10.mode' "$y")"
 }
 
-test_contract_lists_all_statuses() {
-  local c; c="$(cat "$FACTORY_ROOT/contract/workspace-contract.md")"
-  local s; for s in $STATUSES; do assert_contains "$c" "\`$s\`"; done
+test_skeleton_labels_doc_maps_all_statuses() {
+  local c; c="$(cat "$FACTORY_ROOT/templates/workspace-skeleton/docs/agents/triage-labels.md")"
+  local s; for s in $(_statuses); do assert_contains "$c" "| \`$s\` |"; done
+  assert_contains "$(cat "$FACTORY_ROOT/contract/workspace-contract.md")" "factory-policy.yaml"
 }
 
 test_limits_values() {
@@ -42,13 +50,15 @@ test_limits_values() {
   assert_contains "$l" "| Review → fix cycles per PR | 3 |"
   assert_contains "$l" "| Implement attempts per ticket | 2 |"
   assert_contains "$l" "| CI-fix attempts per push | 2 |"
-  assert_contains "$l" "| Agent runtime per stage run | 60 min |"
+  assert_contains "$l" "| Clarification rounds per ticket | 3 |"
+  assert_contains "$l" "| Agent runtime per step run | 60 min |"
+  assert_eq 3 "$(yq '.limits.review_cycles' "$FACTORY_ROOT/workflows/steps.yaml")"
 }
 
 test_required_docs_exist() {
   local f
   for f in rules/definition-of-ready.md rules/eligibility.md rules/pr-checklist.md rules/review-rubric.md \
-           workflows/state-machine.md workflows/stages.md templates/ticket.md templates/pr.md templates/adr.md \
+           workflows/state-machine.md workflows/steps.md workflows/steps.yaml templates/ticket.md templates/pr.md templates/adr.md \
            templates/repos.yaml .claude/settings.json; do
     assert_file "$FACTORY_ROOT/$f"
   done

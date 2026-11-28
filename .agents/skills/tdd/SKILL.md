@@ -7,7 +7,7 @@ description: Test-driven development. Use when the user wants to build features 
 
 ## Factory rules
 
-Read [the factory preamble](../_shared/factory-preamble.md) first. Run tests with the target repo's `commands` from `repos.yaml` (for example `commands.test`); in a stage run, only those commands are allowed.
+Read [the factory preamble](../_shared/factory-preamble.md) first. Run tests with the target repo's `commands` from `repos.yaml` (for example `commands.test`); in a step run, only those commands are allowed.
 
 TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, the anti-patterns, and the rules of the loop. Every section applies on every cycle: consult them before and during the loop, not after.
 

@@ -1,0 +1,5 @@
+# Model per tier for Claude Code (C-app §5). Aliases the claude CLI resolves to the latest model.
+tiers:
+  small: haiku
+  medium: sonnet
+  large: opus

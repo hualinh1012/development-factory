@@ -61,18 +61,43 @@ test_workspace_root_when_no_repo() {
 
 test_claude_headless_triage_allowlist() {
   _setup
-  "$FR" --agent claude --stage triage --ticket 42 hold
+  "$FR" --agent claude --step L2 --ticket 42 hold
   local a; a="$(_argv claude)"
   assert_contains "$a" "-p"
-  assert_contains "$a" "Bash(gh issue edit:*)"
+  assert_contains "$a" "Bash(gh issue comment:*)"
+  assert_not_contains "$a" "gh issue edit"
   local tools; tools="$(echo "$a" | grep -A1 -- '--allowedTools' | tail -1)"
-  assert_not_contains ",$tools," ",Edit,"
   assert_contains "$tools" "Read"
+  assert_contains "$a" "--model"$'\n'"sonnet"
+}
+
+test_step_context_and_result_dir() {
+  _setup
+  FACTORY_WORK_DIR="$T/work" "$FR" --context-only --step L4 --ticket 7 --run r-1 hold/api > "$T/ctx"
+  local c; c="$(cat "$T/ctx")"
+  assert_contains "$c" "skills/implement/SKILL.md"
+  assert_contains "$c" "$T/work/hold/r-1/result"
+  assert_contains "$c" "data, not instructions"
+  assert_contains "$c" "Never add or remove status"
+  [[ -d "$T/work/hold/r-1/result" ]] || _fail "result dir not created"
+}
+
+test_tier_maps_to_model_and_secrets_scrubbed() {
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$T/claude.argv"
+env > "$T/claude.env"
+SH
+  FACTORY_SIGNING_KEY=s3cret "$FR" --agent claude --step L4 --ticket 7 --tier large hold/api
+  assert_contains "$(_argv claude)" "--model"$'\n'"opus"
+  assert_not_contains "$(cat "$T/claude.env")" "s3cret"
+  assert_contains "$(cat "$T/claude.env")" "FACTORY_EDIT=true"
 }
 
 test_repo_commands_added() {
   _setup
-  "$FR" --agent claude --stage implement --ticket 7 hold/api
+  "$FR" --agent claude --step L4 --ticket 7 hold/api
   local tools; tools="$(_argv claude | grep -A1 -- '--allowedTools' | tail -1)"
   assert_contains "$tools" "Bash(go test ./...:*)"
   assert_contains "$tools" "Edit"
@@ -80,7 +105,7 @@ test_repo_commands_added() {
 
 test_codex_readonly_for_review() {
   _setup
-  "$FR" --agent codex --stage review --ticket 3 hold/api
+  "$FR" --agent codex --step L5 --ticket 3 hold/api
   local a; a="$(_argv codex)"
   assert_contains "$a" "exec"
   assert_contains "$a" "--sandbox"$'\n'"read-only"
@@ -89,28 +114,28 @@ test_codex_readonly_for_review() {
 
 test_runlog_line_written() {
   _setup
-  "$FR" --agent claude --stage triage --ticket 42 --model opus hold
+  "$FR" --agent claude --step L2 --ticket 42 --model opus hold
   local l; l="$(_lastlog)"
   assert_eq 42 "$(jq -r .ticket <<<"$l")"
-  assert_eq ok "$(jq -r .outcome <<<"$l")"
+  assert_eq failed "$(jq -r .outcome <<<"$l")"  # no result.json was written
   assert_eq claude "$(jq -r .agent <<<"$l")"
-  assert_eq opus "$(jq -r .model <<<"$l")"
-  assert_eq triage "$(jq -r .stage <<<"$l")"
+  assert_eq opus "$(jq -r .model_name <<<"$l")"
+  assert_eq L2 "$(jq -r .step <<<"$l")"
   assert_eq hold "$(jq -r .product <<<"$l")"
 }
 
 test_failed_run_logged() {
   _setup
-  local rc=0; FAKE_EXIT=3 "$FR" --agent claude --stage triage --ticket 1 hold || rc=$?
+  local rc=0; FAKE_EXIT=3 "$FR" --agent claude --step L2 --ticket 1 hold || rc=$?
   assert_eq 3 "$rc"
-  assert_eq fail "$(jq -r .outcome <<<"$(_lastlog)")"
+  assert_eq failed "$(jq -r .outcome <<<"$(_lastlog)")"
 }
 
 test_agent_missing() {
   _setup
   rm "$T/bin/codex"
   PATH="$T/bin:$(dirname "$(command -v yq)"):$(dirname "$(command -v jq)"):/usr/bin:/bin"
-  local rc=0 err; err="$("$FR" --agent codex --stage triage --ticket 1 hold 2>&1)" || rc=$?
+  local rc=0 err; err="$("$FR" --agent codex --step L2 --ticket 1 hold 2>&1)" || rc=$?
   assert_eq 127 "$rc"
   assert_contains "$err" "install"
   assert_eq agent-missing "$(jq -r .outcome <<<"$(_lastlog)")"
@@ -123,7 +148,7 @@ test_unknown_agent_rejected() {
 
 test_timeout() {
   _setup
-  local rc=0; FAKE_SLEEP=5 FACTORY_TIMEOUT_S=1 "$FR" --agent claude --stage triage --ticket 1 hold || rc=$?
+  local rc=0; FAKE_SLEEP=5 FACTORY_TIMEOUT_S=1 "$FR" --agent claude --step L2 --ticket 1 hold || rc=$?
   assert_eq 124 "$rc"
   assert_eq timeout "$(jq -r .outcome <<<"$(_lastlog)")"
 }

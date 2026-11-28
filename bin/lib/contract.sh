@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Workspace contract v1 checks. Source this file; functions print problems and return 0/1.
+# Workspace contract checks (v1 and v2). Source this file; functions print problems and return 0/1.
+# v1 is enough for the launcher; the pull pipeline (step worker, supervisor, dashboard) needs v2.
 
-SUPPORTED_CONTRACT_VERSION=1
+SUPPORTED_CONTRACT_VERSIONS="1 2"
+FACTORY_STEPS_YAML="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/workflows/steps.yaml"
 
 # contract_path <ws_dir> <key: issue_tracker|labels>: echo the configured relative path.
 contract_path() {
@@ -30,7 +32,10 @@ validate_workspace() {
     [[ -f "$ws/$f" ]] || problems+=("missing: $f")
   done
   local cv; cv="$(yq '.contract_version // ""' "$ws/repos.yaml")"
-  [[ "$cv" == "$SUPPORTED_CONTRACT_VERSION" ]] || problems+=("invalid: contract_version is '$cv', expected $SUPPORTED_CONTRACT_VERSION")
+  [[ " $SUPPORTED_CONTRACT_VERSIONS " == *" $cv "* ]] || problems+=("invalid: contract_version is '$cv', expected one of: $SUPPORTED_CONTRACT_VERSIONS")
+  if [[ "$cv" == 2 ]]; then
+    local p; while IFS= read -r p; do [[ -n "$p" ]] && problems+=("$p"); done < <(validate_v2 "$ws")
+  fi
   [[ -n "$(yq '.factory_version // ""' "$ws/repos.yaml")" ]] || problems+=("invalid: factory_version is empty")
   [[ -n "$(yq '.product // ""' "$ws/repos.yaml")" ]] || problems+=("invalid: product is empty")
   local n i field
@@ -57,6 +62,37 @@ validate_workspace() {
     printf '%s\n' "${problems[@]}"
     return 1
   fi
+}
+
+# validate_v2 <ws_dir>: print v2-only problems (tracker, deploy, all statuses mapped, policy ownership).
+validate_v2() {
+  local ws="$1" t
+  t="$(yq '.tracker.type // ""' "$ws/repos.yaml")"
+  case "$t" in
+    github) [[ -n "$(yq '.tracker.repo // ""' "$ws/repos.yaml")" ]] || echo "invalid: tracker.repo is required for a github tracker" ;;
+    local) ;;
+    "") echo "invalid: tracker.type is required (github or local)" ;;
+    *) echo "invalid: tracker.type '$t' is not supported (github, local)" ;;
+  esac
+  local labels="$ws/$(contract_path "$ws" labels)" st bt=$'\x60'
+  if [[ -f "$labels" ]]; then
+    while IFS= read -r st; do
+      [[ "$st" == none ]] && continue
+      grep -qE "^\|[[:space:]]*${bt}${st}${bt}[[:space:]]*\|" "$labels" || echo "invalid: labels doc does not map status $st"
+    done < <(yq '.statuses | keys | .[]' "$FACTORY_STEPS_YAML")
+  fi
+  if [[ ! -f "$ws/factory-policy.yaml" ]]; then
+    echo "missing: factory-policy.yaml"
+  else
+    yq '.' "$ws/factory-policy.yaml" >/dev/null 2>&1 || echo "invalid: factory-policy.yaml does not parse"
+    [[ "$(yq '.policy_version // ""' "$ws/factory-policy.yaml" 2>/dev/null)" == 1 ]] || echo "invalid: factory-policy.yaml policy_version must be 1"
+    local co owned=0
+    for co in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do
+      [[ -f "$ws/$co" ]] && grep -qE '^[[:space:]]*/?factory-policy\.yaml[[:space:]]+@' "$ws/$co" && owned=1
+    done
+    [[ $owned == 1 ]] || echo "invalid: CODEOWNERS must name the factory maintainer for factory-policy.yaml"
+  fi
+  return 0
 }
 
 # factory_version_check <ws_dir> <factory_dir> <strict:0|1>

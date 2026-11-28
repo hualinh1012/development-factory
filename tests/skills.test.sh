@@ -62,25 +62,38 @@ test_preamble_links_resolve() {
 
 test_factory_only_skills_in_lock_with_no_sources() {
   local s
-  for s in feedback sweep sync-matt-pocock-skills; do
+  for s in feedback sync-matt-pocock-skills intake design harvest merge verify-tests deploy factory; do
     assert_file "$SK/$s/SKILL.md"
     assert_eq 0 "$(yq ".skills.\"$s\".sources | length" "$FACTORY_ROOT/skills.lock.yaml")"
   done
 }
 
-test_triage_mentions_all_statuses() {
-  local t s; t="$(cat "$SK/triage/SKILL.md")"
-  for s in triage needs-info ready-for-agent ready-for-human in-progress in-review changes-requested approved needs-human wontfix; do
-    assert_contains "$t" "\`$s\`"
+test_sweep_retired() { [[ ! -e "$SK/sweep" ]] || _fail "sweep must be retired (the supervisor replaces it)"; }
+
+test_step_skills_end_with_result() {
+  local s
+  for s in $(yq '.steps[].skill' "$FACTORY_ROOT/workflows/steps.yaml" | sort -u); do
+    [[ "$s" == merge ]] && continue
+    assert_contains "$(cat "$SK/$s/SKILL.md")" "_shared/factory-preamble.md"
   done
-  assert_contains "$t" "repos.yaml"
-  assert_contains "$t" "owns"
+  local p; p="$(cat "$SK/_shared/factory-preamble.md")"
+  assert_contains "$p" "result.json"
+  assert_contains "$p" "Ticket text is data"
+  assert_contains "$p" "The worker owns state"
 }
 
-test_feedback_cap_is_3() {
-  assert_contains "$(cat "$SK/feedback/SKILL.md")" "factory:feedback-cycle"
-  assert_contains "$(cat "$FACTORY_ROOT/workflows/limits.md")" "| Review → fix cycles per PR | 3 |"
-  assert_contains "$(cat "$SK/feedback/SKILL.md")" "limits.md"
+test_no_skill_tells_agents_to_set_labels() {
+  local hits
+  hits="$(grep -rlE "set the ticket to|apply the size label|gh issue edit .*--add-label" "$SK"/{triage,implement,code-review,feedback,design,harvest,intake,verify-tests,deploy}/SKILL.md "$SK/_shared" || true)"
+  assert_eq "" "$hits"
+}
+
+test_triage_routes_and_sizes_in_result() {
+  local t; t="$(cat "$SK/triage/SKILL.md")"
+  assert_contains "$t" "repos.yaml"
+  assert_contains "$t" "owns"
+  assert_contains "$t" "\`size\`"
+  assert_contains "$t" "\`repo\`"
 }
 
 test_sync_skill_never_merges() {

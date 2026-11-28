@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""factory-step: the step worker (architecture C-app §3). JSON on stdout.
+
+  factory-step <step> <product> [--agent <a>] [--ticket <id>] [--mode local|automation]
+      One pass: claim one ticket in the step's input status (all of them for L10), run it, hand on.
+  factory-step claim <step> <product> [--ticket <id>]
+      Local conductor: claim one ticket and prepare its run (folder, result folder, skill, model).
+      Prints the run info; a sub-agent then does the step and writes result.json there.
+  factory-step complete <product> --run <id>
+      Local conductor: validate the sub-agent's result.json, set the label, report.
+  factory-step release <product> --run <id> --reason <text>
+      Local conductor: give a claimed ticket back (counts as a failed attempt).
+
+Exit codes: 0 done (including nothing to do), 3 claim lost, 1 error.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from factory import config, worker  # noqa: E402
+from factory.trackers.base import TrackerError  # noqa: E402
+
+
+def _claim_info(product, run):
+    p = os.path.join(worker.work_root(), product, run, "claim.json")
+    if not os.path.isfile(p):
+        raise config.ConfigError(f"no claimed run {run} for {product} on this machine")
+    return json.load(open(p))
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd = argv[0] if argv and argv[0] in ("claim", "complete", "release") else "run"
+    rest = argv[1:] if cmd != "run" else argv
+    p = argparse.ArgumentParser(prog="factory-step " + ("" if cmd == "run" else cmd))
+    if cmd in ("run", "claim"):
+        p.add_argument("step")
+    p.add_argument("product")
+    p.add_argument("--agent", default=os.environ.get("FACTORY_AGENT"))
+    p.add_argument("--ticket")
+    p.add_argument("--run")
+    p.add_argument("--reason", default="released by the conductor")
+    p.add_argument("--mode", default=os.environ.get("FACTORY_MODE", "local"), choices=["local", "automation"])
+    a = p.parse_args(rest)
+    try:
+        if cmd == "run":
+            out = worker.Worker(a.step, a.product, a.agent, a.mode, a.run).run_pass(a.ticket)
+        elif cmd == "claim":
+            w = worker.Worker(a.step, a.product, a.agent, a.mode, a.run)
+            if w.sdef["runner"] != "agent":
+                raise config.ConfigError(f"{a.step} is a script step; run `factory-step {a.step} {a.product}`")
+            mode = w.ws.policy.mode(a.step)
+            if mode != "factory":
+                out = {"outcome": "nothing-to-do", "reason": f"step mode is {mode}"}
+            else:
+                t = w.claim_one(a.ticket)
+                if not t:
+                    out = {"outcome": "nothing-to-do"}
+                else:
+                    try:
+                        out = dict(w.prepare(t), outcome="claimed")
+                        out["prompt"] = (f"Run factory step {a.step} for ticket {t['id']} of product {a.product}. "
+                                         f"Start with: bin/factory-run --context-only --step {a.step} --ticket {t['id']} "
+                                         f"--run {w.run} {a.product}" + (f"/{out['repo']}" if out["repo"] else ""))
+                    except worker.StepError as e:
+                        out = w.execute(t)
+                        out["reason"] = str(e)
+        else:
+            if not a.run:
+                p.error("--run is required")
+            info = _claim_info(a.product, a.run)
+            w = worker.Worker(info["step"], a.product, a.agent, a.mode, a.run)
+            t = w.tracker.get(info["ticket"])
+            out = w.complete(t, info) if cmd == "complete" else w.fail(t, a.reason, info)
+    except (config.ConfigError, TrackerError, worker.StepError) as e:
+        print(f"factory-step: {e}", file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=1))
+    return 3 if out.get("outcome") == "lost-claim" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
