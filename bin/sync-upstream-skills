@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# sync-upstream-skills [--root <factory>] import|merge|new [options]
+# Lockfile-based 3-way sync of factory skills with upstream skill repos. See bin/lib/skillsync.py.
+exec python3 "$(cd "$(dirname "$0")" && pwd)/lib/skillsync.py" "$@"
