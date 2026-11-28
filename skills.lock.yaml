@@ -1,0 +1,131 @@
+# Where each factory skill came from. Managed by bin/sync-upstream-skills;
+# edit by hand only to detach a skill (sources: []).
+upstreams:
+  mattpocock:
+    repo: "https://github.com/mattpocock/skills"
+skills:
+  code-review:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/code-review"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  codebase-design:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/codebase-design"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  diagnosing-bugs:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/diagnosing-bugs"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  domain-modeling:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/domain-modeling"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  grill-me:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/grill-me"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  grill-with-docs:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/grill-with-docs"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  grilling:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/grilling"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  handoff:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/handoff"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  implement:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/implement"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  implement-spec:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/implement-spec"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  improve-codebase-architecture:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/improve-codebase-architecture"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  pr:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/pr"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  prototype:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/prototype"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  research:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/research"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  retro:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/retro"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  setup-matt-pocock-skills:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/setup-matt-pocock-skills"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  tdd:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/tdd"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  teach:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/teach"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  to-questionnaire:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/to-questionnaire"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  to-spec:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/to-spec"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  to-tickets:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/to-tickets"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  triage:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/triage"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  wait-what:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/wait-what"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  wayfinder:
+    sources:
+      - upstream: mattpocock
+        path: "skills/engineering/wayfinder"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  writing-for-agents:
+    sources:
+      - upstream: mattpocock
+        path: "skills/productivity/writing-for-agents"
+        commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
