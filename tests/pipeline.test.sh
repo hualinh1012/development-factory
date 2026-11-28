@@ -214,6 +214,16 @@ _pr_json() {  # _pr_json <verdict-comment-body> [checks-state] [files-json]
     comments:[{author:{login:"bot"},body:$c,createdAt:"2026-01-01T00:00:00Z"}]}' > "$T/pr.json"
 }
 
+test_l4_pr_is_never_left_as_draft() {
+  _setup; _fake_gh
+  local id; id="$(_new t)"; _set "$id" planned
+  _ticket_json "$id" '.comments += [{"id":"90","body":"<!-- factory:report {\"label_after\":\"ready-for-agent\",\"repo\":\"api\",\"run\":\"r-0\",\"step\":\"L2\"} -->","author":"f","created_at":"2026-01-01T00:00:00Z"}]'
+  _pr_json ""   # isDraft: true
+  FAKE_RESULT='{"label":"in-review","summary":"PR.","links":{"pr":"https://github.com/o/r/pull/1"}}' _step L4 sample >/dev/null
+  assert_eq in-review "$(_status "$id")"
+  assert_contains "$(cat "$T/gh.log")" "pr ready https://github.com/o/r/pull/1"
+}
+
 test_l8_factory_merges_only_with_signed_verdict() {
   POLICY=$'policy_version: 1\nsteps:\n  L8: {mode: factory}' _setup; _fake_gh
   export FACTORY_SIGNING_KEY=k1

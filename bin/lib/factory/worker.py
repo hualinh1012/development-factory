@@ -296,6 +296,12 @@ class Worker:
             raise StepError("blocked needs blocked_by (ticket ids)")
         if self.step == "L4" and lab == "in-review" and not (r.get("links") or {}).get("pr"):
             raise StepError("in-review needs links.pr")
+        if self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://"):
+            try:  # factory PRs are never drafts: a person must be able to merge an approved one as it is
+                if githost.pr_info(r["links"]["pr"])["draft"]:
+                    githost.mark_ready(r["links"]["pr"])
+            except githost.GitHostError as e:
+                raise StepError(f"could not mark the PR ready for review: {e}") from e
         if self.step == "L5" and lab in ("approved", "changes-requested"):
             v = r.get("verdict") or {}
             want = "approve" if lab == "approved" else "request-changes"

@@ -19,7 +19,7 @@ The factory automates that work with AI coding agents, so people spend their tim
 | L1 | Intake | factory | Picks up new tickets from the tracker (from people, monitors and the factory's own steps), removes duplicates and queues them for triage |
 | L2 | Triage / grill | factory ⇄ human | Checks a ticket against the Definition of Ready, asks the reporter questions when it isn't ready, routes it to a repo, sizes and splits it |
 | L3 | Pickup + technical design | factory | Claims a ready ticket, checks it isn't blocked, and produces the technical plan and design that L4 will follow |
-| L4 | Implement | factory | Writes the change test-first and opens a draft PR |
+| L4 | Implement | factory | Writes the change test-first and opens a PR |
 | L5 | PR + review | factory | Reviews the PR against the ticket and the repo's standards and gives a verdict |
 | L6 | Optimize + fix PR comments | factory | Addresses review and human comments with new commits, within a loop cap |
 | L8 | Merge | human or factory | Merges the approved PR, by a person or by the factory as the product's policy allows |

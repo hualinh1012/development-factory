@@ -48,7 +48,7 @@ Every step follows the same cycle. Statuses are labels on the ticket (BR-15).
 | L1 Intake | *(no status)* | `intake` | `triage`; duplicates closed as `wontfix` | — | — |
 | L2 Triage / grill | `triage` | `triaging` | `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `needs-human` | Split children (`triage`) | Reporter answers in ticket comments; the supervisor then sets `triage` again and L2's next run picks the ticket up. In local mode the person can also answer live in the chat (BR-18) |
 | L3 Pickup + technical design | `ready-for-agent` | `designing` | `planned` (technical plan and design posted), `blocked`, `needs-human` (the design needs a decision) | — | Product owner settles design questions under `needs-human` |
-| L4 Implement | `planned` | `implementing` | `in-review` (draft PR that follows the L3 design), `needs-human` | — | — |
+| L4 Implement | `planned` | `implementing` | `in-review` (a PR, never a draft, that follows the L3 design), `needs-human` | — | — |
 | L5 PR + review | `in-review` | `reviewing` | `approved`, `changes-requested` | — | Reviewer may also request changes |
 | L6 Fix comments | `changes-requested` | `fixing` | `in-review`, `needs-human` (loop cap) | — | Reviewer comments feed it |
 | L8 Merge | `approved` | `merging` | `merged`; `awaiting-merge` under the `human` policy or when BR-8 doesn't hold; `needs-human` | — | A person merges `awaiting-merge` PRs; the supervisor then sets `merged` |

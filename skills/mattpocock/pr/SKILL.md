@@ -11,7 +11,7 @@ metadata:
 
 ## Factory rules
 
-Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. Factory PRs use [templates/pr.md](../../../templates/pr.md), link their ticket, start as drafts, and must meet the [PR checklist](../../../rules/pr-checklist.md).
+Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. Factory PRs use [templates/pr.md](../../../templates/pr.md), link their ticket, open ready for review (never as drafts), and must meet the [PR checklist](../../../rules/pr-checklist.md).
 
 Use this template for writing the PR body:
 

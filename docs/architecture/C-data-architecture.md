@@ -165,7 +165,7 @@ After every run the step worker writes one **report comment** on the ticket. Tha
 
 ```markdown
 **L4 Implement** · handed on to **L5 PR + review** (`in-review`)
-Implemented the CSV export with 6 tests; opened draft PR #57.
+Implemented the CSV export with 6 tests; opened PR #57.
 <!-- factory:report {"v":1,"run":"r-7f3a","mode":"automation","step":"L4","agent":"claude",
   "model":"tier:medium","model_name":"sonnet","usage":{"cost_usd":0.42,"input_tokens":81000,"output_tokens":5200},
   "outcome":"handed-on","label_before":"planned","label_after":"in-review",
@@ -189,7 +189,7 @@ The agent ends every run by writing this file in the run's result folder (the on
 
 ```json
 {"outcome": "handed-on", "label": "in-review",
- "summary": "Implemented the CSV export with 6 tests; opened draft PR #57.",
+ "summary": "Implemented the CSV export with 6 tests; opened PR #57.",
  "links": {"pr": "https://…/pull/57"},
  "create_tickets": [{"title": "Flaky date parsing in export", "body_file": "followup-1.md",
                      "fingerprint": "repo:example-api|kind:techdebt|file:export/dates.py"}],

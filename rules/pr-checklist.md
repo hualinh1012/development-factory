@@ -1,6 +1,6 @@
 # PR checklist
 
-Every agent PR satisfies all of these before it leaves draft.
+Every agent PR satisfies all of these when it is opened. Agent PRs are never drafts: the worker marks a draft ready when L4 ends.
 
 - [ ] Linked to its ticket; the PR body follows [templates/pr.md](../templates/pr.md)
 - [ ] One ticket, one repo, one focused change

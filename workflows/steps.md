@@ -42,7 +42,7 @@ An agent run ends by writing `result.json` in its result folder (the run context
 
 ```json
 {"label": "in-review",
- "summary": "Implemented the CSV export with 6 tests; opened draft PR #57.",
+ "summary": "Implemented the CSV export with 6 tests; opened PR #57.",
  "outcome": "handed-on",
  "links": {"pr": "https://github.com/example/example-api/pull/57"},
  "create_tickets": [{"title": "Flaky date parsing in export", "body_file": "followup-1.md",
