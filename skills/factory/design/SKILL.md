@@ -17,7 +17,7 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 1. **Load.** Read the ticket, its triage brief, every comment, and the workspace `AGENTS.md`. Note the target repo.
 2. **Blockers.** List tickets this one depends on (native links, `Blocked by` lines, the brief's order for split work). Any still open → result `blocked` with `blocked_by` (their ids) and a summary of what waits on what. Stop.
 3. **Explore** the target repo read-only: the modules the change touches, their tests, their callers. Stop exploring when you can name every file the change edits.
-4. **Design.** Post one comment on the ticket, headed `## Technical design`, with:
+4. **Design.** Put the design in the result's `comment` (or a file in the result folder named in `comment_file`), headed `## Technical design`; the worker posts it on the ticket. It has:
    - **Approach**, and the alternatives you rejected with one reason each
    - **Modules and interfaces** touched (file paths)
    - **Data or contract changes**

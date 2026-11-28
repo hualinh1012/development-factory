@@ -38,7 +38,7 @@ A product enters the factory through five skills run with a person in a chat, in
 
 ## Result JSON
 
-An agent run ends by writing `result.json` in its result folder (the run context names it). The worker validates it, then creates the tickets, sets the label and posts the report. Agents never set labels themselves.
+An agent run ends by writing `result.json` in its result folder (the run context names it). The worker validates it, then posts the run's ticket comment, creates the tickets, sets the label and posts the report. Agents never set labels themselves, and L2 and L3 never post on the ticket: what they write for people goes in `comment`.
 
 ```json
 {"label": "in-review",
@@ -54,6 +54,7 @@ An agent run ends by writing `result.json` in its result folder (the run context
 | `label` | always | One of the step's outputs, or `needs-human` |
 | `summary` | always | For people; or a `summary.md` beside it. Never quote secrets |
 | `outcome` | no | `handed-on` (default) or `to-human` |
+| `comment`, `comment_file` | L2 `needs-info` | Markdown the worker posts on the ticket before the report: L2's brief or triage notes, L3's design. `comment_file` is a file inside the result folder. Required for L2 `needs-info`: the reporter's questions |
 | `links` | L4, L5 | `pr` is required to leave L4; L5 may omit it when the ticket's L4 report has it |
 | `repo`, `size` | L2 `ready-for-agent` | Target repo from `repos.yaml`; `XS`, `S`, `M` or `L`. The worker sets the size label and downgrades to `ready-for-human` when the size isn't eligible or the ticket is above the generation limit |
 | `design` | L3 `planned` | `{"complexity": "low\|medium\|high", "open_points": n}`; picks L4's model tier |

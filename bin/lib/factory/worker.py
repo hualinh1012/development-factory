@@ -251,6 +251,7 @@ class Worker:
         if ticket["in_transition"] or ticket["status"] != info["working"]:
             self._runlog(ticket["id"], "lost-claim", claim="lost")
             return {"outcome": "lost-claim", "reason": f"ticket is now {ticket['status']}"}
+        self.started = min(self.started, info.get("started") or self.started)
         path = os.path.join(info["result_dir"], "result.json")
         if exit_code != 0 and not os.path.isfile(path):
             return self.fail(ticket, f"the agent exited with code {exit_code} and wrote no result", info)
@@ -274,6 +275,13 @@ class Worker:
             raise StepError("summary is empty")
         r.setdefault("outcome", "to-human" if r["label"] in ("needs-human",) else "handed-on")
         lab = r["label"]
+        if r.get("comment_file"):
+            r["comment"] = self._result_file(info, r["comment_file"], "comment_file")
+        if r.get("comment") is not None and not isinstance(r["comment"], str):
+            raise StepError("comment must be text")
+        r["comment"] = (r.get("comment") or "").strip()
+        if self.step == "L2" and lab == "needs-info" and not r["comment"]:
+            raise StepError("needs-info needs `comment` or `comment_file`: the questions for the reporter")
         if self.step == "L2" and lab == "ready-for-agent":
             if not self.ws.repo(r.get("repo") or ""):
                 raise StepError("ready-for-agent needs `repo`, one of the repos in repos.yaml")
@@ -309,10 +317,17 @@ class Worker:
             if self.step in ("L7", "L9", "L10") and not c.get("fingerprint"):
                 raise StepError(f"create_tickets[{i}] needs a fingerprint")
             if c.get("body_file"):
-                p = os.path.realpath(os.path.join(info["result_dir"], c["body_file"]))
-                if not p.startswith(os.path.realpath(info["result_dir"]) + os.sep):
-                    raise StepError(f"create_tickets[{i}].body_file must be inside the result folder")
-                c["body"] = open(p).read()
+                c["body"] = self._result_file(info, c["body_file"], f"create_tickets[{i}].body_file")
+
+    @staticmethod
+    def _result_file(info, name, field):
+        p = os.path.realpath(os.path.join(info["result_dir"], name))
+        if not p.startswith(os.path.realpath(info["result_dir"]) + os.sep):
+            raise StepError(f"{field} must be inside the result folder")
+        try:
+            return open(p).read()
+        except OSError as e:
+            raise StepError(f"{field}: {e.strerror}") from e
 
     # ------------------------------------------------------------ hand on / fail
     def hand_on(self, ticket, r, label_before, info=None):
@@ -371,6 +386,8 @@ class Worker:
                                   summary, agent=self.agent if info else None, model=model,
                                   links=r.get("links"), created=created,
                                   duration_s=int(time.time() - self.started), repo=repo, extra=extra)
+        if r.get("comment"):
+            self.tracker.comment(tid, r["comment"])
         self.tracker.comment(tid, text)
         if lab in ("done", "wontfix"):
             self.tracker.close(tid, lab)
@@ -384,6 +401,7 @@ class Worker:
 
     def fail(self, ticket, reason, info=None, outcome="failed"):
         tid = ticket["id"]
+        self.started = min(self.started, (info or {}).get("started") or self.started)
         n = self.attempts(self.tracker.get(tid)) + 1
         inp = self.sdef["input"][self.sdef["working"].index(ticket["status"])] \
             if ticket.get("status") in self.sdef["working"] else self.sdef["input"][0]

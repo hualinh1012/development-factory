@@ -100,7 +100,7 @@ steps:
     max_attempts: 2
     max_parallel: 2
     token: {issues: write}
-    commands: ["gh issue view", "gh issue list", "gh issue comment", "gh search issues", "git log", "git show"]
+    commands: ["gh issue view", "gh issue list", "gh search issues", "git log", "git show"]
   L3:
     name: Pickup + technical design
     input: [ready-for-agent]
@@ -116,7 +116,7 @@ steps:
     max_attempts: 2
     max_parallel: 2
     token: {issues: write, contents: read}
-    commands: ["gh issue view", "gh issue list", "gh issue comment", "git log", "git show", "git diff", "git grep"]
+    commands: ["gh issue view", "gh issue list", "git log", "git show", "git diff", "git grep"]
   L4:
     name: Implement
     input: [planned]

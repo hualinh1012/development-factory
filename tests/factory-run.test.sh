@@ -64,8 +64,9 @@ test_claude_headless_triage_allowlist() {
   "$FR" --agent claude --step L2 --ticket 42 hold
   local a; a="$(_argv claude)"
   assert_contains "$a" "-p"
-  assert_contains "$a" "Bash(gh issue comment:*)"
+  assert_contains "$a" "Bash(gh issue view:*)"
   assert_not_contains "$a" "gh issue edit"
+  assert_not_contains "$a" "gh issue comment"   # the worker posts L2's comment from the result
   local tools; tools="$(echo "$a" | grep -A1 -- '--allowedTools' | tail -1)"
   assert_contains "$tools" "Read"
   assert_contains "$a" "--model"$'\n'"sonnet"
