@@ -34,6 +34,11 @@ _fake_gh() {
 echo "\$*" >> "$T/gh.log"
 if [[ "\$1 \$2" == "pr view" ]]; then cat "$T/pr.json"; exit 0; fi
 if [[ "\$1 \$2" == "pr comment" ]]; then cat >> "$T/pr-comments.txt"; exit 0; fi
+if [[ "\$1 \$2" == "api graphql" ]]; then
+  if [[ -f "$T/threads.json" ]]; then cat "$T/threads.json"
+  else echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}'; fi
+  exit 0
+fi
 exit 0
 SH
   chmod +x "$T/bin/gh"
@@ -352,4 +357,82 @@ test_factory_up_once() {
   _new one >/dev/null
   local out; out="$("$FACTORY_ROOT/bin/factory-up" --product sample --steps L1 --once)"
   assert_contains "$out" '"label":"triage"'
+}
+
+# ---------------------------------------------------------------- after-build review fixes (R1–R4)
+
+_signed_verdict() {
+  python3 -I -c "import sys; sys.path.insert(0,'$FACTORY_ROOT/bin/lib'); from factory import markers; print(markers.fmt('verdict', value='approve', sha='abc123', risk='two-way', run='r-x'))"
+}
+
+test_r1_r2_report_records_model_and_usage() {
+  _setup
+  cat > "$T/bin/claude" <<'SH'
+#!/usr/bin/env bash
+printf '%s' "$FAKE_RESULT" > "$FACTORY_RESULT_DIR/result.json"
+echo '{"type":"result","total_cost_usd":0.42,"usage":{"input_tokens":1000,"output_tokens":200}}'
+SH
+  chmod +x "$T/bin/claude"
+  local id; id="$(_new t)"; _set "$id" triage
+  FAKE_RESULT='{"label":"wontfix","summary":"No."}' _step L2 sample >/dev/null
+  local r; r="$("${A[@]}" get "$id" | jq -r '[.comments[].body | select(test("factory:report"))][-1]' \
+    | sed -n 's/.*factory:report \({.*}\) -->.*/\1/p')"
+  assert_eq tier:medium "$(jq -r .model <<<"$r")"
+  assert_eq sonnet "$(jq -r .model_name <<<"$r")"
+  assert_eq 0.42 "$(jq -r .usage.cost_usd <<<"$r")"
+  assert_eq 1000 "$(jq -r .usage.input_tokens <<<"$r")"
+}
+
+test_r2_r3_failed_runs_counted_after_rebuild() {
+  _setup
+  cat > "$T/bin/claude" <<'SH'
+#!/usr/bin/env bash
+echo '{"type":"result","total_cost_usd":0.10,"usage":{"input_tokens":1,"output_tokens":1}}'
+exit 1
+SH
+  chmod +x "$T/bin/claude"
+  local id; id="$(_new t)"; _set "$id" triage
+  _step L2 sample >/dev/null
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "cost_usd=0.1"
+  local out; out="$("$FACTORY_ROOT/bin/factory-dashboard" --once)"
+  assert_eq 1 "$(jq '.metrics.runs_by_step.L2.failed' <<<"$out")"
+  assert_eq 0.1 "$(jq '.metrics.cost_usd_by_step.L2' <<<"$out")"
+}
+
+test_r4_unresolved_thread_blocks_merge() {
+  POLICY=$'policy_version: 1\nsteps:\n  L8: {mode: factory}' _setup; _fake_gh
+  export FACTORY_SIGNING_KEY=k1
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_signed_verdict)"
+  echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+    {"isResolved":false,"comments":{"nodes":[{"author":{"login":"alice"},"body":"Why this?"}]}},
+    {"isResolved":false,"comments":{"nodes":[{"author":{"login":"bot"},"body":"nit"}]}},
+    {"isResolved":true,"comments":{"nodes":[{"author":{"login":"carol"},"body":"ok"}]}}]}}}}}' > "$T/threads.json"
+  "$STEP" L8 sample >/dev/null
+  assert_eq awaiting-merge "$(_status "$id")"
+  local last; last="$("${A[@]}" get "$id" | jq -r '.comments[-1].body')"
+  assert_contains "$last" "1 unresolved review thread(s) from alice"
+  assert_not_contains "$(cat "$T/gh.log")" "pr merge"
+}
+
+test_r4_human_comment_after_verdict_blocks_merge() {
+  POLICY=$'policy_version: 1\nsteps:\n  L8: {mode: factory}' _setup; _fake_gh
+  export FACTORY_SIGNING_KEY=k1
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_signed_verdict)"
+  jq '.comments += [{author:{login:"dave"},body:"Wait, does this handle empty files?",createdAt:"2026-01-02T00:00:00Z"}]' \
+    "$T/pr.json" > "$T/pr2.json" && mv "$T/pr2.json" "$T/pr.json"
+  "$STEP" L8 sample >/dev/null
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "dave commented after the verdict"
+}
+
+test_r4_unreadable_threads_fail_closed() {
+  POLICY=$'policy_version: 1\nsteps:\n  L8: {mode: factory}' _setup; _fake_gh
+  export FACTORY_SIGNING_KEY=k1
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_signed_verdict)"
+  echo 'not json' > "$T/threads.json"
+  "$STEP" L8 sample >/dev/null
+  assert_eq awaiting-merge "$(_status "$id")"
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "review threads could not be read"
 }

@@ -1,6 +1,6 @@
 # Build log: architecture 1.0
 
-**Date:** 2026-11-28 · **Branch:** `phase0-scaffold` · Follows the [conformance review](conformance-review.md); each row closes one of its gaps (G) or defects (A).
+**Date:** 2026-11-28 · **Branch:** `phase1-build` · Follows the [conformance review before the build](conformance-review-before-build.md); each row closes one of its gaps (G) or defects (A).
 
 ## Where each component lives
 
@@ -34,7 +34,8 @@ All of it runs in `bash tests/run.sh` against the local tracker, fake agent CLIs
 |---|---|---|
 | GitHub tracker and git host against real GitHub | Tested only through a fake `gh`; label creation, comment deletion and search are as documented by `gh` | Phase 2 exit check on the first product, in a sandbox repository |
 | Automation workflows on GitHub Actions | Rendered and parsed, never run | First run from a real ops repo; check the App-token permission names |
-| Codex adapter | Never run: network in the sandbox, `--add-dir` under `--sandbox read-only`, model names in `models.yaml` | First Codex run |
+| Codex adapter | Never run: network in the sandbox, `--add-dir` under `--sandbox read-only`, model names in `models.yaml`, usage and cost from its output | First Codex run |
+| Low divergences R5–R10 | Listed in the [review after the build](conformance-review-after-build.md) | As each becomes relevant |
 | L1 agent fallback for fuzzy duplicates | The `intake` skill exists; the worker only runs the exact-duplicate script | Add when duplicate tickets show up in metrics |
 | CI-fix attempts per push (BR-6) | Not counted on their own; L5 requests changes on red checks, so they count as review cycles | Count when L6 starts fixing CI without a review |
 | Dashboard login | One shared basic-auth login, not SSO; closed tickets are known only from reports received since start | SSO when more than one team uses it |

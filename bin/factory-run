@@ -170,7 +170,9 @@ if [[ "$MODE" == interactive ]]; then
 fi
 
 start=$(date +%s)
-"$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}" &
+# Headless output is captured so the adapter can read usage from it, then passed through.
+OUT="$TMP/agent.out"
+"$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}" > "$OUT" &
 pid=$!
 # watchdog: stop the agent after TIMEOUT_S. Its stdio is detached so callers capturing our
 # output don't wait on it, and it exits on its own as soon as the agent is gone.
@@ -191,7 +193,16 @@ watchdog=$!
 code=0
 wait "$pid" || code=$?
 wait "$watchdog" 2>/dev/null || true
+cat "$OUT"
 dur=$(( $(date +%s) - start ))
+# run.json beside the result folder (outside it, so the agent can't write it): what the
+# launcher actually ran, for the worker's report (C-app §5 "Recorded").
+USAGE=""
+if declare -F agent_usage >/dev/null; then USAGE="$(agent_usage "$OUT" 2>/dev/null || true)"; fi
+jq -e 'type == "object"' >/dev/null 2>&1 <<<"$USAGE" || USAGE='{}'
+jq -n --arg agent "$AGENT" --arg tier "$TIER" --arg model "${MODEL:-default}" --argjson dur "$dur" \
+  --argjson usage "$USAGE" \
+  '{agent: $agent, tier: $tier, model_name: $model, duration_s: $dur, usage: $usage}' > "$(dirname "$RESULT_DIR")/run.json"
 if [[ -f "$TMP/timed-out" ]]; then
   log_run "$dur" timeout 124
   echo "step '$STEP' exceeded ${TIMEOUT_S}s and was stopped" >&2

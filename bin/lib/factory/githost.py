@@ -1,6 +1,7 @@
 """Git host operations the worker and supervisor need (GitHub through `gh`): read a PR, post the
 factory verdict, mark ready and merge. Agents never call this; it runs in the worker only."""
 import json
+import re
 import subprocess
 
 GOOD = {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -33,6 +34,32 @@ def pr_info(url):
                          "body": r.get("body", ""), "at": r.get("submittedAt")} for r in d.get("reviews") or []],
             "comments": [{"author": (c.get("author") or {}).get("login", ""), "body": c.get("body", ""),
                           "at": c.get("createdAt")} for c in d.get("comments") or []]}
+
+
+THREADS = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } body } } } }
+  } } }"""
+
+
+def unresolved_threads(url):
+    """Review threads still open on the PR: [{"author", "body"}]. Raises GitHostError when they
+    can't be read, so callers fail closed."""
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)
+    if not m:
+        raise GitHostError(f"not a GitHub PR URL: {url}")
+    out = _gh("api", "graphql", "-f", f"query={THREADS}", "-f", f"owner={m.group(1)}", "-f", f"name={m.group(2)}",
+              "-F", f"number={m.group(3)}")
+    try:
+        nodes = json.loads(out)["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise GitHostError(f"unexpected review-thread data: {e}")
+    res = []
+    for n in nodes:
+        if not n.get("isResolved"):
+            first = ((n.get("comments") or {}).get("nodes") or [{}])[0]
+            res.append({"author": (first.get("author") or {}).get("login", ""), "body": first.get("body", "")})
+    return res
 
 
 def checks_green(info):

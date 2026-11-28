@@ -173,10 +173,12 @@ class Tracker:
                 pass
         return won
 
-    def release(self, tid, to, step, run, reason, attempt=None):
+    def release(self, tid, to, step, run, reason, attempt=None, **facts):
+        """Undo a claim. `facts` (model_name, cost_usd) are recorded so a failed run still counts."""
         tid = str(tid)
         self._comment(tid, f"Run `{run}` of {step} released this ticket: {reason}\n"
-                      + markers.fmt("release", step=step, run=run, to=to, reason=reason, attempt=attempt))
+                      + markers.fmt("release", step=step, run=run, to=to, reason=reason, attempt=attempt,
+                                    at=now_iso(), **facts))
         self.set_status(tid, to)
 
     # ---- tickets

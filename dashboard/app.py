@@ -100,6 +100,13 @@ class View:
                     self._add_run(product, full, d)
                     claim = None
                 elif m.kind == "release":
+                    # a failed run leaves a release, not a report: it still counts as a run (BR-16)
+                    self._add_run(product, full, {
+                        "run": m.get("run"), "step": m.get("step"), "outcome": m.get("outcome") or "failed",
+                        "label_after": m.get("to"), "summary": m.get("reason", ""), "ts": m.get("at") or c.get("created_at"),
+                        "model_name": m.get("model_name"),
+                        "usage": {"cost_usd": float(m["cost_usd"])} if _num(m.get("cost_usd")) else {},
+                        "trusted": m.trusted()})
                     claim = None
                 elif m.kind == "claim":
                     claim = dict(m)
@@ -222,14 +229,37 @@ class View:
                     pass
             if sum(1 for r in rs if r.get("step") == "L6" and r.get("label_after") == "in-review") >= cap:
                 capped += 1
+        cost_step, cost_tier, tier_runs = {}, {}, {}
         for r in runs:
-            if r.get("step") == "supervisor" and "stale" in (r.get("summary") or ""):
+            if (r.get("summary") or "").startswith("stale claim"):
                 stale += 1
+            k = r.get("step") or "?"
+            cost_step[k] = round(cost_step.get(k, 0.0) + _cost(r), 4)
+            tier = r.get("model") or "none"
+            t = tier_runs.setdefault(tier, {"runs": 0, "handed_on": 0, "cost_usd": 0.0})
+            t["runs"] += 1
+            t["handed_on"] += 1 if r.get("outcome") == "handed-on" else 0
+            t["cost_usd"] = round(t["cost_usd"] + _cost(r), 4)
         return {"runs_by_step": by_step,
                 "median_ready_to_pr_h": round(statistics.median(lead), 2) if lead else None,
-                "prs": pr_tickets, "prs_hit_review_cap": capped,
+                "prs": pr_tickets, "prs_hit_review_cap": capped, "stale_claims_recovered": stale,
+                "cost_usd_by_step": cost_step, "by_tier": tier_runs,
+                "cost_usd_total": round(sum(cost_step.values()), 4),
                 "review_cap_rate": round(capped / pr_tickets, 3) if pr_tickets else None,
                 "runs": len(runs)}
+
+
+def _num(x):
+    try:
+        float(x)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _cost(r):
+    c = (r.get("usage") or {}).get("cost_usd")
+    return float(c) if _num(c) else 0.0
 
 
 def _summary_from_comment(body):
@@ -333,7 +363,7 @@ def make_handler(view):
                 return self._send(403, {"error": "no report tokens configured; only localhost may report"})
             d = {k: d[k] for k in d if k in ("v", "run", "mode", "step", "agent", "model", "outcome", "label_before",
                                                "label_after", "next", "links", "created_tickets", "duration_s",
-                                               "ts", "repo", "product", "ticket", "ticket_title", "summary")}
+                                               "ts", "repo", "product", "ticket", "ticket_title", "summary", "model_name", "usage")}
             view.add_report(d)
             return self._send(202, {"ok": True})
 
@@ -418,11 +448,12 @@ def make_handler(view):
             if p == ["runs"]:
                 rows = "".join(f"<tr><td class=mut>{_e(r.get('ts'))}</td><td>{_e(r.get('product'))}</td>"
                                f"<td>{_e(r.get('step'))}</td><td>#{_e(r.get('ticket'))}</td><td>{_e(r.get('outcome'))}"
-                               f"</td><td>{_e(r.get('label_after'))}</td><td>{_e(r.get('agent'))} {_e(r.get('model'))}"
-                               f"</td><td>{_e(r.get('duration_s'))}s</td></tr>" for r in view.recent_runs())
+                               f"</td><td>{_e(r.get('label_after'))}</td><td>{_e(r.get('agent'))} {_e(r.get('model'))} "
+                               f"{_e(r.get('model_name') or '')}</td><td>{_e(r.get('duration_s'))}s</td>"
+                               f"<td>{('$%.2f' % _cost(r)) if _cost(r) else ''}</td></tr>" for r in view.recent_runs())
                 return self._send(200, _page("Runs", "<table><tr><th>When</th><th>Product</th><th>Step</th>"
                                              "<th>Ticket</th><th>Outcome</th><th>Label</th><th>Agent</th>"
-                                             f"<th>Time</th></tr>{rows}</table>"), H)
+                                             f"<th>Time</th><th>Cost</th></tr>{rows}</table>"), H)
             if p == ["metrics"]:
                 return self._send(200, _page("Metrics", f"<pre>{_e(json.dumps(view.metrics(), indent=1))}</pre>"), H)
             return self._send(404, _page("Not found", ""), H)

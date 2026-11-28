@@ -1,4 +1,4 @@
-# Conformance review: Phase 0 against architecture 1.0
+# Conformance review before the build: Phase 0 against architecture 1.0
 
 **Date:** 2026-11-28 · **Baseline:** `113cdcf` on `phase0-scaffold` (120 tests passing) · **Against:** [architecture 1.0](../../architecture/README.md)
 

@@ -167,7 +167,8 @@ After every run the step worker writes one **report comment** on the ticket. Tha
 **L4 Implement** · handed on to **L5 PR + review** (`in-review`)
 Implemented the CSV export with 6 tests; opened draft PR #57.
 <!-- factory:report {"v":1,"run":"r-7f3a","mode":"automation","step":"L4","agent":"claude",
-  "model":"tier:medium","outcome":"handed-on","label_before":"planned","label_after":"in-review",
+  "model":"tier:medium","model_name":"sonnet","usage":{"cost_usd":0.42,"input_tokens":81000,"output_tokens":5200},
+  "outcome":"handed-on","label_before":"planned","label_after":"in-review",
   "next":"L5","links":{"pr":"https://…/pull/57"},"created_tickets":[],"duration_s":812,
   "ts":"2026-11-28T10:13:32Z"} -->
 ```
@@ -178,6 +179,8 @@ The worker then sends the same data, plus `product`, `ticket` and `ticket_title`
 - **The tracker owns everything.** The dashboard holds a copy in memory and rebuilds it from labels and factory comments. When the two disagree, the tracker wins.
 - Reports are idempotent on `run`. A rebuild and a live update for the same run are the same report.
 - If the dashboard is down, nothing is lost and nothing is retried: the next rebuild reads the comment.
+- `model` is the tier and `model_name` the model the agent ran; `usage` (cost and tokens) comes from the agent adapter when the agent reports it. The launcher writes them to `run.json` beside the result folder, outside the agent's reach.
+- A failed run writes no report: its `release` marker is its record, and carries `outcome`, `at`, `model_name` and `cost_usd`, so the dashboard counts it after a rebuild.
 - Long runs may post `progress` notifications to the dashboard. They are live-only and never written to the ticket.
 
 ### Step result (`result.json`)

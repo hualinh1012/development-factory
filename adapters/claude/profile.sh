@@ -26,3 +26,12 @@ agent_build_args() {
   [[ -n "$MODEL" ]] && AGENT_ARGS+=(--model "$MODEL")
   return 0
 }
+
+# agent_usage <output file>: usage of a headless run as JSON (cost_usd and token counts), from
+# the result object `--output-format json` prints. Optional for adapters.
+agent_usage() {
+  jq -c 'select(type == "object" and (has("total_cost_usd") or has("usage")))
+    | {cost_usd: .total_cost_usd, input_tokens: .usage.input_tokens, output_tokens: .usage.output_tokens,
+       cache_read_tokens: .usage.cache_read_input_tokens, cache_write_tokens: .usage.cache_creation_input_tokens}
+    | with_entries(select(.value != null))' "$1" | tail -1
+}

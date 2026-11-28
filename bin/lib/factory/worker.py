@@ -193,6 +193,33 @@ class Worker:
             json.dump(info, f, indent=1)
         return info
 
+    def run_facts(self, info):
+        """What actually ran (C-app §5 "Recorded"): the model name and usage the launcher wrote to
+        run.json, else the model the adapter maps the tier to."""
+        if not info:
+            return {}
+        facts = {}
+        p = os.path.join(os.path.dirname(info["result_dir"]), "run.json")
+        try:
+            rj = json.load(open(p))
+            facts["model_name"] = rj.get("model_name") or "default"
+            if rj.get("usage"):
+                facts["usage"] = rj["usage"]
+        except (OSError, ValueError):
+            name = info.get("model") or self.tier_model(info.get("tier"))
+            if name:
+                facts["model_name"] = name
+        return facts
+
+    def tier_model(self, tier):
+        if not (tier and self.agent):
+            return None
+        p = os.path.join(config.FACTORY, "adapters", self.agent, "models.yaml")
+        try:
+            return ((config.load_yaml(p).get("tiers") or {}).get(tier)) or None
+        except config.ConfigError:
+            return None
+
     def run_agent(self, ticket):
         try:
             info = self.prepare(ticket)
@@ -339,6 +366,7 @@ class Worker:
         repo = (r.get("repo") if self.step == "L2" else None) or (info or {}).get("repo") or self.repo_of(ticket) \
             if (self.sdef.get("needs_repo") or self.step == "L2") else None
         model = f"tier:{info['tier']}" if info and info.get("tier") else (info or {}).get("model")
+        extra.update(self.run_facts(info))
         text, data = report.build(self.step, self.run, self.mode, r.get("outcome", "handed-on"), label_before, lab,
                                   summary, agent=self.agent if info else None, model=model,
                                   links=r.get("links"), created=created,
@@ -365,8 +393,12 @@ class Worker:
                              inp, info)
             r["reason"] = reason
             return r
-        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n)
-        _, data = report.build(self.step, self.run, self.mode, outcome, None, inp, reason, agent=self.agent)
+        facts = self.run_facts(info)
+        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n, outcome=outcome,
+                             model_name=facts.get("model_name"),
+                             cost_usd=(facts.get("usage") or {}).get("cost_usd"))
+        _, data = report.build(self.step, self.run, self.mode, outcome, None, inp, reason, agent=self.agent,
+                               model=f"tier:{info['tier']}" if info and info.get("tier") else None, extra=facts)
         report.notify(self.product, tid, ticket.get("title", ""), data, reason)
         self._runlog(tid, outcome, inp, exit_code=1)
         self._cleanup(info)
@@ -407,6 +439,7 @@ class Worker:
         verdicts = [(c, m) for c in info["comments"] for m in markers.parse(c["body"])
                     if m.kind == "verdict" and m.trusted()]
         v, v_at = (verdicts[-1][1], verdicts[-1][0]["at"]) if verdicts else (None, None)
+        bot = verdicts[-1][0]["author"] if verdicts else None   # the factory's own identity
         if not v or v.get("value") != "approve" or v.get("sha") != info["head"]:
             why.append("no approving L5 verdict on the current head commit")
         elif v.get("risk") != "two-way":
@@ -423,6 +456,19 @@ class Worker:
         for rv in info["reviews"]:
             if rv["state"] == "CHANGES_REQUESTED" and (not v_at or (rv["at"] or "") > v_at):
                 why.append(f"{rv['author']} requested changes")
+        # BR-8: no human comment unresolved. Review threads have a resolved state; PR comments
+        # don't, so a person's comment after the verdict counts as open until L5 reviews again.
+        try:
+            open_threads = [t for t in githost.unresolved_threads(pr) if t["author"] != bot]
+            if open_threads:
+                who = sorted({t["author"] for t in open_threads})
+                why.append(f"{len(open_threads)} unresolved review thread(s) from {', '.join(who)}")
+        except githost.GitHostError as e:
+            why.append(f"review threads could not be read ({e})")
+        later = [c for c in info["comments"] if v_at and (c["at"] or "") > v_at and c["author"] != bot
+                 and not markers.parse(c["body"])]
+        if later:
+            why.append(f"{', '.join(sorted({c['author'] for c in later}))} commented after the verdict")
         if why:
             return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
                     "summary": "A person must merge: " + "; ".join(why) + "."}
