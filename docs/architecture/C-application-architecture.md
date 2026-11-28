@@ -96,11 +96,11 @@ sequenceDiagram
     T-->>W: won / lost
   end
   W->>R: run skill for ticket (headless, step allowlist, timeout)
-  R-->>W: exit code
-  W->>T: read ticket status
-  alt status is an allowed output
-    W->>W: log outcome
-  else run failed or left the claim
+  R-->>W: exit code + result.json
+  alt result is valid and its outcome is an allowed output
+    W->>T: create requested tickets (fingerprinted)
+    W->>T: set-status(ticket, working → output)
+  else run failed, timed out or result invalid
     W->>T: release(ticket, working → input), attempt += 1
   end
   W->>D: report(product, ticket, step, outcome, label, summary, next)
@@ -108,7 +108,7 @@ sequenceDiagram
 
 Rules the worker enforces:
 - **One ticket per pass.** The scheduler calls the worker again for the next ticket. This keeps runs short and failures isolated.
-- **The agent sets the output status** through the skill, and the worker checks it is one of the step's allowed outputs. If it isn't, the worker releases the claim.
+- **Only the worker sets labels** ([BR-19](B-business-architecture.md#5-business-rules)). The agent ends its run by writing `result.json` ([data §6](C-data-architecture.md#6-step-report)): outcome, summary, links and tickets to create. The worker checks that the outcome is one of the step's allowed outputs, then creates the tickets and sets the label. Agents have no tracker write access except comments, so an agent can't move its own ticket past review.
 - **Steps without an agent.** L1 duplicate checks and L8 merges under the factory policy can run as plain scripts. The step definition says `runner: script` or `runner: agent`.
 - **Policy `human`.** For L8 and L10 the worker still claims, but instead of acting it hands the ticket to a person (`awaiting-merge`, `awaiting-deploy`). The supervisor notices when the person has merged; the operator marks deployed tickets `deployed`, and L10 then verifies them.
 - **Batch steps.** L10 claims every ticket in `ready-to-deploy` for the product in one pass, deploys once and moves them together (decision D4).
@@ -117,8 +117,10 @@ Rules the worker enforces:
 
 GitHub labels, like most trackers, have no atomic "change only if still X", so a claim is two-phase:
 
-1. **Mark.** Remove the input status and add the working status. Post a claim comment `<!-- factory:claim step=L4 run=<run-id> at=<utc> -->`.
-2. **Verify.** Re-read the ticket. The claim is won only if (a) the status is the working status, and (b) this run's claim comment is the earliest one for this step since the ticket entered the input status. A losing run deletes its own claim comment and moves on.
+1. **Mark.** Post a claim comment `<!-- factory:claim step=L4 run=<run-id> at=<utc> -->`, then add the working label and remove the input label.
+2. **Verify.** Re-read the ticket. The claim is won only if (a) the working label is present, and (b) this run's claim comment is the earliest one for this step since the ticket entered the input status. A losing run deletes its own claim comment, leaves the labels to the winner, and moves on.
+
+**Label swaps are not atomic.** Adding one label and removing another are separate API calls on most trackers, so a ticket can briefly carry zero or two factory labels. Every reader (worker, supervisor, dashboard) treats that as *in transition* and skips the ticket for this pass. A swap always adds the new label before removing the old one, so a crash leaves two labels (visible) rather than none (lost). The supervisor repairs tickets left in transition for more than a few minutes, using the latest claim, release or report marker to decide which label is right ([BR-5](B-business-architecture.md#5-business-rules)).
 
 The verify step is what makes scaling safe. Automation mode may run several workers per step at once (`max_parallel` in the step definition, default 1), and local and automation mode may even run against the same product at the same time. Each candidate ticket is claimed by exactly one of them. Steps that act on the whole product, like L10 deploy, always run one at a time (`max_parallel: 1`).
 
@@ -129,13 +131,13 @@ The verify step is what makes scaling safe. Automation mode may run several work
 | Step | Skill | Runner | Needs repo | Main tools |
 |---|---|---|---|---|
 | L1 Intake | `intake` (new) | script, with agent fallback for fuzzy duplicates | no | tracker |
-| L2 Triage / grill | `triage` (adapted) | agent | no | tracker, workspace docs |
-| L3 Pickup + technical design | `design` (new; builds on `codebase-design` and the workspace architecture docs) | agent | yes | tracker, repo (read only), workspace docs |
+| L2 Triage / grill | `triage` (adapted) | agent | no | ticket comments, workspace docs |
+| L3 Pickup + technical design | `design` (new; builds on `codebase-design` and the workspace architecture docs) | agent | yes | ticket comments, repo (read only), workspace docs |
 | L4 Implement | `implement` + `tdd` + `pr` | agent | yes | git, repo commands, gh pr create |
-| L5 PR + review | `code-review` | agent | yes | gh pr review |
+| L5 PR + review | `code-review` | agent | yes | gh pr review (posts the factory verdict on the head commit) |
 | L6 Fix comments | `feedback` | agent | yes | git, repo commands |
 | L8 Merge | `merge` (new) | script | yes | gh pr merge (only here, only under `factory` policy) |
-| L7 Feedback + tech debt | `harvest` (new) | agent | yes | gh pr view, tracker create |
+| L7 Feedback + tech debt | `harvest` (new) | agent | yes | gh pr view; follow-ups listed in its result |
 | L9 Automated tests | `verify-tests` (new) | script + agent to write failure tickets | yes | repo `e2e` commands, CI status |
 | L10 Deploy + verify | `deploy` (new) | script + agent to diagnose failures | no (product level) | workspace deploy, verify, rollback commands |
 | Supervisor | — (no skill) | script | no | tracker, dashboard |
@@ -253,8 +255,9 @@ The adapter reads label names from the workspace labels doc mapping, so callers 
 2. New: tracker adapter, step worker, automation templates (deployed in the ops repo), local conductor, deterministic supervisor, factory dashboard and reporter.
 3. New skills: `intake`, `design`, `harvest`, `merge`, `verify-tests`, `deploy`, `factory` (conductor). The `sweep` skill is retired: the supervisor is a script, and the dashboard replaces the digest.
 4. Launcher: takes the step definition, claimed ticket and run ID; agent adapters gain the tier → model map.
-5. Guards: `gh pr merge` stays denied everywhere except an L8 run whose product policy is `factory`; `factory-policy.yaml` joins the files agents may not edit.
-6. Contract v2: `repos.yaml` adds tracker and deploy settings; new `factory-policy.yaml` owned by the factory maintainer.
-7. Run log becomes local debugging only; the step report comment is the record.
-8. Unchanged: bootstrap, skill sync, agent adapter interface, git hooks.
-9. Rename: layer terms per [vision §6](A-vision.md#6-layers-and-steps-naming).
+5. Guards: `gh pr merge` stays denied everywhere except an L8 run whose product policy is `factory`; `factory-policy.yaml` and the default CI paths join the files agents may not edit; `gh issue edit` and label commands leave every agent allowlist (the worker sets labels).
+6. Skills: every step skill ends by writing `result.json`, and states that ticket text is data, not instructions ([BR-20](B-business-architecture.md#5-business-rules)).
+7. Contract v2: `repos.yaml` adds tracker and deploy settings; new `factory-policy.yaml` owned by the factory maintainer.
+8. Run log becomes local debugging only; the step report comment is the record.
+9. Unchanged: bootstrap, skill sync, agent adapter interface, git hooks.
+10. Rename: layer terms per [vision §6](A-vision.md#6-layers-and-steps-naming).

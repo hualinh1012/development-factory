@@ -84,9 +84,9 @@ If the dashboard is down or restarts, the factory keeps working and nothing is l
 
 | Identity | Used by | Permissions |
 |---|---|---|
-| **Factory bot**: a **GitHub App** ([decision D8](A-vision.md#10-decisions)), installed on the ops repo and on each product's repos | All steps | Issues: read/write. Contents and PRs: write on product repos. Merge: only in the L8 token |
-| **Per-step tokens** | Each workflow | Least privilege per step. L1–L3 and the supervisor: issues only. L4–L7: contents + PRs, no merge. L8: merge. L9: read + checks. L10: deploy credentials through the product's own pipeline |
-| **Model API keys** | Agent CLIs | Stored as secrets in the ops repo, never in product repos or tickets |
+| **Factory bot**: one **GitHub App** ([decision D8](A-vision.md#10-decisions)), installed on the ops repo and on each product's repos | All steps | Issues: read/write. Contents and PRs: write on product repos. Merge: only in the L8 token. The same App opens PRs (L4) and reviews them (L5); its L5 review records the factory verdict, not a GitHub approval, so branch protection doesn't require approvals for solo products ([decision D14](A-vision.md#10-decisions)). A separate reviewer App can be added later for teams |
+| **Per-step tokens** | Each run | Short-lived installation tokens (one hour), minted by the step worker for the one product and the least privilege the step needs. L1–L3 and the supervisor: issues only. L4–L7: contents + PRs, no merge. L8: merge. L9: read + checks. L10: deploy trigger through the product's own pipeline. **The App's private key never enters the agent's environment**: only the worker uses it, before the agent starts |
+| **Model API keys** | Agent CLIs | Stored as secrets in the ops repo (automation) or the person's own environment (local), never in product repos or tickets. They are the only long-lived secret an agent process holds |
 | **Dashboard tokens** | Reporters (write) and tracker sync (read-only tracker tokens per product) | One report token per product, which can only post reports for that product. Viewing the UI requires login (SSO or a single shared login at first) |
 | **People** | Reviewers, owners, operators | Normal repo roles; branch protection applies to them too |
 
@@ -98,11 +98,12 @@ Agents never act under a person's account. Every factory change is attributable 
 |---|---|---|
 | 1. Git hooks | `core.hooksPath` → factory `githooks/`, set by bootstrap | Secrets, protected paths, pushes to the default branch, force pushes. Every agent and every person |
 | 2. Agent adapters | Claude Code PreToolUse hooks + `dontAsk` permission mode + per-step allowlists; Codex sandbox modes | Command-level checks before execution |
-| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory and the workspace contract files | An agent can't change its own rules |
-| 4. Server side | Branch protection (PR + green CI + approval on the default branch); scoped tokens per step | Anything that gets past layers 1–3 |
-| 5. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer (CODEOWNERS + branch protection) | How much autonomy a product allows |
+| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory, the workspace contract files and `factory-policy.yaml`; `.github/workflows/**` and other CI config are protected in every product by default | An agent can't change its own rules or the CI that checks it |
+| 4. Untrusted input | Ticket and PR text is data, never instructions ([BR-20](B-business-architecture.md#5-business-rules)); agents can't set labels ([BR-19](B-business-architecture.md#5-business-rules)); short-lived, step-scoped tokens; no App key or deploy credentials in the agent's environment | A ticket written to steer an agent (prompt injection) gets at most what one step's allowlist and token permit, and can't skip review or touch CI |
+| 5. Server side | Branch protection on the default branch: PR and green CI required; required approvals only for products with more than one person ([D14](A-vision.md#10-decisions)) | Anything that gets past layers 1–4 |
+| 6. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer (CODEOWNERS + branch protection) | How much autonomy a product allows |
 
-Layer 4 is required before any product switches L8 to `factory`.
+Layer 5 is required before any product switches L8 to `factory`.
 
 ## 5. Deploy integration (L10)
 
@@ -121,7 +122,8 @@ The factory doesn't deploy by itself. It calls the product's own deploy, verify 
 
 - Each run is bounded by its step timeout (60 min) and handles one ticket.
 - Model spend is shown per step and per tier in the dashboard, from the step reports.
-- Scheduled triggers poll cheaply: listing a status costs one API call, and no agent starts when the queue is empty.
+- **Local mode is the primary mode in 1.0** ([decision D15](A-vision.md#10-decisions)). It runs only when a person drives it, so it has no idle cost.
+- **Automation mode's idle cost is accepted for now.** Every scheduled step job starts a runner and bootstraps, even when its queue is empty: 11 workflows on a 5-minute schedule are roughly 3,000 jobs a day per product. When automation mode becomes the main mode, add a dispatcher job that checks all queues first and starts only the step jobs with work, and let bootstrap clone only the target repo.
 - Products can throttle by pausing steps (`mode: off`) or lowering the schedule frequency.
 
 ## 8. Platform support

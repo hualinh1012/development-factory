@@ -93,7 +93,7 @@ deploy:                          # new: product-level deploy, verification and r
   command: "make deploy ENV=prod"
   verify: "make smoke ENV=prod"
   rollback: "make rollback ENV=prod"
-protected: ["**/migrations/**"]
+protected: ["**/migrations/**"]   # added to the factory defaults (.github/workflows/** and other CI config)
 repos:
   - name: example-api
     url: https://github.com/example/example-api.git
@@ -138,6 +138,7 @@ The factory records its own bookkeeping as HTML comments in ticket and PR commen
 | `design complexity= open_points=` | Ticket | L3 | The technical plan and design L4 follows: approach, modules and interfaces touched, test strategy, risks. `complexity` (`low`, `medium`, `high`) and `open_points` choose L4's model tier |
 | `batch id= tickets=` | Tickets in a deploy | L10 | Which tickets went out together |
 | `report {json}` | Ticket | Step worker | The step report: the record of every run ([§6](#6-step-report)) |
+| `verdict value= sha=` | PR | L5 (through its review) | L5's verdict on one head commit; L8 merges only on `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
 
 **Fingerprint.** A stable hash of what the finding is about, not its wording:
 - L7: repo + file + finding kind
@@ -177,6 +178,21 @@ The worker then sends the same data, plus `product`, `ticket` and `ticket_title`
 - Reports are idempotent on `run`. A rebuild and a live update for the same run are the same report.
 - If the dashboard is down, nothing is lost and nothing is retried: the next rebuild reads the comment.
 - Long runs may post `progress` notifications to the dashboard. They are live-only and never written to the ticket.
+
+### Step result (`result.json`)
+
+The agent ends every run by writing this file in its working folder. The worker reads it, validates it, and only then writes the report comment and sets labels ([BR-19](B-business-architecture.md#5-business-rules)):
+
+```json
+{"outcome": "handed-on", "label": "in-review",
+ "summary": "Implemented the CSV export with 6 tests; opened draft PR #57.",
+ "links": {"pr": "https://…/pull/57"},
+ "create_tickets": [{"title": "Flaky date parsing in export", "body_file": "followup-1.md",
+                     "fingerprint": "repo:example-api|kind:techdebt|file:export/dates.py"}],
+ "verdict": null}
+```
+
+`label` must be one of the step's allowed outputs. Otherwise the worker releases the claim. `verdict` is set only by L5 (`approve` or `request-changes`, with the head commit SHA).
 
 ## 7. Data rules
 
