@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""check-git-command "<command line>": exit 0 allow, 2 deny (reason on stderr).
+
+Agent-neutral. Uses the current directory's git repo to resolve the default branch.
+"""
+import os
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from common import ALLOW, deny  # noqa: E402
+
+SEPARATORS = {"&&", "||", ";", "|", "&", "\n"}
+
+
+def git_out(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def default_branch():
+    ref = git_out("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    return ref.split("/", 1)[1] if ref.startswith("origin/") else "main"
+
+
+def segments(cmdline):
+    lex = shlex.shlex(cmdline, posix=True, punctuation_chars=";&|")
+    lex.whitespace_split = True
+    seg = []
+    try:
+        for tok in lex:
+            if tok in SEPARATORS or set(tok) <= set(";&|"):
+                if seg:
+                    yield seg
+                seg = []
+            else:
+                seg.append(tok)
+    except ValueError:  # unbalanced quotes: fall back to plain split
+        yield cmdline.split()
+        return
+    if seg:
+        yield seg
+
+
+def git_subcommand(argv):
+    """Return (subcommand, args) for a git invocation, skipping global options."""
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+    return (argv[i], argv[i + 1:]) if i < len(argv) else (None, [])
+
+
+def check_push(args, default):
+    flags = [a for a in args if a.startswith("-")]
+    pos = [a for a in args if not a.startswith("-") and a not in ("-u",)]
+    for f in flags:
+        if f in ("-f", "--force", "--force-with-lease", "--force-if-includes") or f.startswith("--force"):
+            deny("force push is not allowed")
+        if f == "--no-verify":
+            deny("skipping git hooks (--no-verify) is not allowed")
+        if f in ("--mirror", "--all", "--delete", "-d"):
+            deny(f"git push {f} is not allowed")
+    refspecs = pos[1:]
+    for spec in refspecs:
+        if spec.startswith("+"):
+            deny("force push (+refspec) is not allowed")
+        dst = spec.split(":", 1)[1] if ":" in spec else spec
+        dst = dst.replace("refs/heads/", "", 1)
+        if dst in (default, f"refs/heads/{default}"):
+            deny(f"pushing to the default branch '{default}' is not allowed; open a PR")
+        if dst == "HEAD" and git_out("branch", "--show-current") == default:
+            deny(f"pushing to the default branch '{default}' is not allowed; open a PR")
+    if not refspecs and git_out("branch", "--show-current") == default:
+        deny(f"pushing from the default branch '{default}' is not allowed; use a feature branch")
+
+
+def commit_flags(args):
+    """Flags of a git commit, skipping the values of -m/-F/-C/-c and --message etc."""
+    takes_value = {"-m", "-F", "-C", "-c", "--message", "--file", "--author", "--date", "--reuse-message"}
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in takes_value:
+            skip = True
+            continue
+        if a.startswith("-"):
+            yield a
+
+
+def skips_hooks(flag):
+    if flag == "--no-verify":
+        return True
+    if flag.startswith("-") and not flag.startswith("--"):
+        cluster = flag[1:]
+        # in a cluster like -anm, letters after a value-taking letter are its value
+        for ch in cluster:
+            if ch == "n":
+                return True
+            if ch in "mFCc":
+                return False
+    return False
+
+
+def check(argv, default):
+    prog = os.path.basename(argv[0])
+    if prog == "gh":
+        if argv[1:3] == ["pr", "merge"]:
+            deny("merging PRs is a human checkpoint (gh pr merge is not allowed)")
+        return
+    if prog != "git":
+        return
+    sub, args = git_subcommand(argv)
+    if sub == "push":
+        check_push(args, default)
+    elif sub == "commit":
+        if any(skips_hooks(a) for a in commit_flags(args)):
+            deny("skipping git hooks (--no-verify / -n) is not allowed")
+    elif sub == "reset" and "--hard" in args:
+        deny("git reset --hard is not allowed")
+    elif sub == "clean" and any(a.startswith("-") and "f" in a.lstrip("-") for a in args):
+        deny("git clean -f is not allowed")
+    elif sub == "branch" and ("-D" in args or "--delete" in args and "--force" in args):
+        deny("force-deleting branches is not allowed")
+    elif sub in ("checkout", "restore") and ("." in args):
+        deny(f"git {sub} . discards work and is not allowed")
+
+
+def main():
+    if len(sys.argv) < 2:
+        return ALLOW
+    default = default_branch()
+    for argv in segments(sys.argv[1]):
+        # drop leading env assignments like FOO=1 git push
+        while argv and "=" in argv[0] and not argv[0].startswith("-"):
+            argv = argv[1:]
+        if argv:
+            check(argv, default)
+    return ALLOW
+
+
+if __name__ == "__main__":
+    sys.exit(main())
