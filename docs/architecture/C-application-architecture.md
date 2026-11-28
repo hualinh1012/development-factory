@@ -15,7 +15,7 @@ flowchart TB
     TA[Tracker adapters<br/>github, …]
     AA[Agent adapters<br/>claude, codex, …]
     RUN[Launcher<br/>factory-run]
-    SK[Skills<br/>.agents/skills]
+    SK[Skills<br/>skills/]
     G[Guards + git hooks]
     BS[Bootstrap]
     SY[Skill sync]
@@ -67,7 +67,7 @@ flowchart TB
 | **Tracker adapter** (`trackers/<type>/`) | The only code that talks to a ticket tracker: list by label, claim, swap labels, comment, create, link, close. Uses labels only, never the tracker's workflow or status fields |
 | **Launcher** (`bin/factory-run`) | Start an agent in the right folder with the three layers, the step's skill, allowlist and guardrails; log the run |
 | **Agent adapters** (`adapters/<agent>/`) | Translate the launcher's request into one agent CLI's flags, including the model for a tier (`models.yaml`) |
-| **Skills** (`.agents/skills/`) | The instructions for each step's judgement work |
+| **Skills** (`skills/<group>/`, discovered through `.agents/skills/`) | The instructions for each step's judgement work, and the product skills that prepare a product for the pipeline. Grouped by origin: `factory` (ours) and one folder per upstream |
 | **Guards + git hooks** (`guards/`, `githooks/`) | Mechanical guardrails for every agent |
 | **Bootstrap** (`bin/bootstrap.sh`) | Build or update a product tree on any machine or runner |
 | **Contract validator** (`bin/lib/contract.sh`) | Check a workspace provides what the factory needs, including that `factory-policy.yaml` is owned by the factory maintainer in `CODEOWNERS` |

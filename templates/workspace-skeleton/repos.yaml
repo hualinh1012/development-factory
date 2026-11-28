@@ -3,7 +3,7 @@ factory_version: v0.2.0
 product: example
 tracker:
   type: github
-  repo: example/example-workspace
+  repo: example/example
 deploy:                       # optional; L10 deploys and verifies with these (product's own pipeline)
   command: "make deploy ENV=prod"
   verify: "make smoke ENV=prod"

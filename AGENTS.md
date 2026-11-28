@@ -1,6 +1,6 @@
 # Factory
 
-This repo is the **factory layer**: the product-agnostic part of an AI software factory. It holds guardrails, the delivery process, skills and tooling, and never product facts. Product facts live in a **workspace layer** under `products/<name>-workspace/`; code lives in the **repo layer** under `<workspace>/repos/<name>/`. "L1"–"L10" name pipeline steps, never layers.
+This repo is the **factory layer**: the product-agnostic part of an AI software factory. It holds guardrails, the delivery process, skills and tooling, and never product facts. Product facts live in a **workspace layer** under `products/<product>/`; code lives in the **repo layer** under `products/<product>/repos/<repo>/`. "L1"–"L10" name pipeline steps, never layers.
 
 ## Precedence
 
@@ -49,7 +49,7 @@ This repo is the **factory layer**: the product-agnostic part of an AI software 
 | [`workflows/limits.md`](workflows/limits.md) | Loop caps and runtime limits |
 | [`rules/`](rules/) | Definition of Ready, eligibility, PR checklist, review rubric |
 | [`contract/workspace-contract.md`](contract/workspace-contract.md) | What every product workspace must provide |
-| [`.agents/skills/`](.agents/skills/) | Skills (step skills, the `factory` conductor, engineering skills) |
+| [`skills/`](skills/) | Skills by origin: `skills/factory/` (ours: step, conductor and `product-*` skills), `skills/mattpocock/` (upstream copies), `skills/_shared/`. Agents discover them through the flat links in `.agents/skills/`; run `bin/link-skills` after adding or moving one |
 | [`templates/`](templates/) | Ticket, PR, ADR, `repos.yaml`, a workspace skeleton and a factory ops repo |
 | `bin/bootstrap.sh` | Build or update a product tree from its workspace URL |
 | `bin/factory-run` | Start any supported agent in a product repo with all three layers loaded |

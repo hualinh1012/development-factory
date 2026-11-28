@@ -32,6 +32,10 @@ Every step may also hand on to `needs-human`. L7 runs after L8, on what shipped.
 
 A product's `factory-policy.yaml` sets each step's mode: `factory` (the default for L1–L7 and L9), `human` (the default for L8 and L10: the worker claims, then hands the ticket to a person as `awaiting-merge` or `awaiting-deploy`), or `off` (the step picks nothing).
 
+## Before the pipeline: product skills
+
+A product enters the factory through five skills run with a person in a chat, in order: `product-onboard` (code repos → contract-v2 workspace), `product-grill` (the product brief), `product-baseline` (the product as it is, with evidence), `product-target` (target architecture and gap table) and `product-next` (a ranked roadmap, and the first tickets filed into L1). They live in `skills/factory/` and write to the workspace on branches the person merges. The brief, baseline, target and roadmap are [versioned documents](../skills/_shared/versioned-documents.md): a run writes the next semantic version and never rewrites an accepted one.
+
 ## Result JSON
 
 An agent run ends by writing `result.json` in its result folder (the run context names it). The worker validates it, then creates the tickets, sets the label and posts the report. Agents never set labels themselves.

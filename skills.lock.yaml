@@ -147,3 +147,13 @@ skills:
     sources: []
   verify-tests:
     sources: []
+  product-onboard:
+    sources: []
+  product-grill:
+    sources: []
+  product-baseline:
+    sources: []
+  product-target:
+    sources: []
+  product-next:
+    sources: []

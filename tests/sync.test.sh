@@ -19,7 +19,7 @@ _upstream() {
   mkdir -p "$U/skills/eng/gamma"; printf -- '---\nname: gamma\n---\n' > "$U/skills/eng/gamma/SKILL.md"
   commit_all "$U" c2; C2="$(git -C "$U" rev-parse HEAD)"
   R="$T/factory"
-  mkdir -p "$R/.agents/skills"
+  mkdir -p "$R/skills"
   printf 'upstreams:\n  up:\n    repo: https://example.invalid/up.git\nskills: {}\n' > "$R/skills.lock.yaml"
   export SKILLSYNC_REPO_UP="$U"
 }
@@ -31,7 +31,7 @@ _lockc() { yq ".skills.$1.sources[0].commit" "$R/skills.lock.yaml"; }
 
 test_import_creates_lock_entry() {
   _upstream; _import alpha "$C1"
-  assert_file "$R/.agents/skills/alpha/SKILL.md"
+  assert_file "$R/skills/up/alpha/SKILL.md"
   assert_eq "$C1" "$(_lockc alpha)"
   assert_eq "skills/eng/alpha" "$(yq '.skills.alpha.sources[0].path' "$R/skills.lock.yaml")"
 }
@@ -45,29 +45,29 @@ test_upstream_only_applied() {
   _upstream; _import alpha "$C1"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq upstream-only "$(_status alpha "$r")"
-  assert_eq "line 1 upstream" "$(sed -n 4p "$R/.agents/skills/alpha/SKILL.md")"
+  assert_eq "line 1 upstream" "$(sed -n 4p "$R/skills/up/alpha/SKILL.md")"
   assert_eq "$C2" "$(_lockc alpha)"
 }
 
 test_dry_run_changes_nothing() {
   _upstream; _import alpha "$C1"
   _sy merge --ref "$C2" >/dev/null
-  assert_eq "line 1" "$(sed -n 4p "$R/.agents/skills/alpha/SKILL.md")"
+  assert_eq "line 1" "$(sed -n 4p "$R/skills/up/alpha/SKILL.md")"
   assert_eq "$C1" "$(_lockc alpha)"
 }
 
 test_ours_only_kept() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 8$/line 8 ours/' "$R/.agents/skills/alpha/SKILL.md"
+  sed -i '' 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
   assert_eq ours-only "$(_status alpha "$(_sy merge --ref "$C1")")"
 }
 
 test_clean_merge() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 8$/line 8 ours/' "$R/.agents/skills/alpha/SKILL.md"
+  sed -i '' 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq merged-clean "$(_status alpha "$r")"
-  local f; f="$(cat "$R/.agents/skills/alpha/SKILL.md")"
+  local f; f="$(cat "$R/skills/up/alpha/SKILL.md")"
   assert_contains "$f" "line 1 upstream"
   assert_contains "$f" "line 8 ours"
   assert_eq "$C2" "$(_lockc alpha)"
@@ -75,10 +75,10 @@ test_clean_merge() {
 
 test_conflict_not_bumped() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 1$/line 1 ours/' "$R/.agents/skills/alpha/SKILL.md"
+  sed -i '' 's/^line 1$/line 1 ours/' "$R/skills/up/alpha/SKILL.md"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq conflict "$(_status alpha "$r")"
-  assert_contains "$(cat "$R/.agents/skills/alpha/SKILL.md")" "<<<<<<<"
+  assert_contains "$(cat "$R/skills/up/alpha/SKILL.md")" "<<<<<<<"
   assert_eq "$C1" "$(_lockc alpha)"
 }
 
@@ -86,7 +86,7 @@ test_added_upstream_file() {
   _upstream; _import beta "$C1"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq added-upstream "$(jq -r '.skills.beta.files["NOTES.md"]' <<<"$r")"
-  assert_file "$R/.agents/skills/beta/NOTES.md"
+  assert_file "$R/skills/up/beta/NOTES.md"
 }
 
 test_removed_upstream_file_kept() {
@@ -94,7 +94,7 @@ test_removed_upstream_file_kept() {
   git -C "$U" rm -q skills/eng/beta/SKILL.md; commit_all "$U" rm
   local r; r="$(_sy merge --apply)"
   assert_eq removed-upstream "$(jq -r '.skills.beta.files["SKILL.md"]' <<<"$r")"
-  assert_file "$R/.agents/skills/beta/SKILL.md"
+  assert_file "$R/skills/up/beta/SKILL.md"
 }
 
 test_missing_upstream_reported() {
@@ -107,10 +107,10 @@ test_missing_upstream_reported() {
 
 test_missing_local_reported() {
   _upstream; _import alpha "$C1"
-  rm -r "$R/.agents/skills/alpha"
+  rm -r "$R/skills/up/alpha"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq missing-local "$(_status alpha "$r")"
-  [[ ! -e "$R/.agents/skills/alpha" ]] || _fail "alpha was re-created"
+  [[ ! -e "$R/skills/up/alpha" ]] || _fail "alpha was re-created"
 }
 
 test_new_lists_gamma() {
@@ -121,7 +121,7 @@ test_new_lists_gamma() {
 
 test_factory_only_skipped() {
   _upstream; _import alpha "$C1"
-  mkdir -p "$R/.agents/skills/mine"; echo x > "$R/.agents/skills/mine/SKILL.md"
+  mkdir -p "$R/skills/factory/mine"; echo x > "$R/skills/factory/mine/SKILL.md"
   yq -i '.skills.mine.sources = []' "$R/skills.lock.yaml"
   local r; r="$(_sy merge --ref "$C1")"
   assert_eq null "$(jq -r '.skills.mine' <<<"$r")"

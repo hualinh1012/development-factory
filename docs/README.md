@@ -12,4 +12,4 @@ Read only what your task needs; each row says when.
 | [phases/phase-0/plan.md](phases/phase-0/plan.md) | Rarely: the task-by-task build log of Phase 0, with its test lists | ~5k words |
 | [archive/software-factory-spec.md](archive/software-factory-spec.md) | Only for its risks table or reference projects; everything else is superseded | ~2.3k words |
 
-**Today vs target.** The files that drive the factory (`workflows/`, `rules/`, `contract/`, `.agents/skills/`) implement [architecture 1.0](architecture/README.md): ten steps, 32 statuses, two run modes, a dashboard. When they differ, the operative files say how the factory runs today, and the [build log](phases/phase-1/build.md) lists what is still open.
+**Today vs target.** The files that drive the factory (`workflows/`, `rules/`, `contract/`, `skills/`) implement [architecture 1.0](architecture/README.md): ten steps, 32 statuses, two run modes, a dashboard. When they differ, the operative files say how the factory runs today, and the [build log](phases/phase-1/build.md) lists what is still open.

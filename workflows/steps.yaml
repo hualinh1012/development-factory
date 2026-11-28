@@ -8,7 +8,7 @@
 #   working         status set while a run holds the claim (one per input, same order)
 #   outputs         statuses the step may hand on to (needs-human is always allowed)
 #   runner          agent | script
-#   skill           skill folder under .agents/skills (agent runs, or agent fallback of a script)
+#   skill           skill name (skills/<group>/<name>, linked in .agents/skills) for agent runs or a script's agent fallback
 #   needs_repo      the run works inside the ticket's target repo
 #   edit            the agent may edit files in its working folder
 #   mode            default product mode: factory | human | off

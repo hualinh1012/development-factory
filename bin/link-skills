@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# link-skills [--check]
+#
+# Skills live in group folders: skills/factory/<name> (the factory's own) and
+# skills/<upstream>/<name> (upstream copies, e.g. skills/mattpocock/). Agents discover skills one
+# level deep, so .agents/skills/ is a flat folder of links, one per skill:
+#   .agents/skills/<name> -> ../../skills/<group>/<name>
+# (.claude/skills links to .agents/skills.) Run this after adding, moving or removing a skill.
+# --check reports stale or missing links and exits 1 without changing anything.
+set -euo pipefail
+FACTORY="$(cd "$(dirname "$0")/.." && pwd)"
+CHECK=0; [[ "${1:-}" == --check ]] && CHECK=1
+LINKS="$FACTORY/.agents/skills"
+mkdir -p "$LINKS"
+
+declare -a want=()
+problems=0
+seen=" "
+for d in "$FACTORY"/skills/*/*/; do
+  [[ -f "$d/SKILL.md" ]] || continue
+  group="$(basename "$(dirname "$d")")" name="$(basename "$d")"
+  [[ "$group" == _* ]] && continue
+  if [[ "$seen" == *" $name "* ]]; then
+    echo "duplicate skill name '$name' (each name may exist in one group only)" >&2; problems=1; continue
+  fi
+  seen+="$name "
+  want+=("$name|../../skills/$group/$name")
+done
+
+for e in "${want[@]}"; do
+  name="${e%%|*}" target="${e#*|}"
+  if [[ "$(readlink "$LINKS/$name" 2>/dev/null || true)" != "$target" ]]; then
+    if [[ $CHECK == 1 ]]; then echo "stale or missing link: .agents/skills/$name" >&2; problems=1
+    else rm -rf "$LINKS/$name"; ln -s "$target" "$LINKS/$name"; fi
+  fi
+done
+for l in "$LINKS"/*; do
+  [[ -e "$l" || -L "$l" ]] || continue
+  n="$(basename "$l")"
+  if [[ "$seen" != *" $n "* ]]; then
+    if [[ $CHECK == 1 ]]; then echo "unexpected entry: .agents/skills/$n" >&2; problems=1
+    elif [[ -L "$l" ]]; then rm "$l"
+    else echo "not a link, left alone: .agents/skills/$n" >&2; problems=1; fi
+  fi
+done
+exit "$problems"

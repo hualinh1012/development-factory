@@ -18,7 +18,7 @@
 | Guards | `guards/check-git-command` (labels, close), `guards/check-protected-path` (policy, CODEOWNERS, CI, read-only steps) | G6, G7, A11 | `architecture-1.0.test.sh` |
 | Contract v2 | `bin/lib/contract.sh`, `contract/workspace-contract.md`, `templates/workspace-skeleton/`, `templates/repos.yaml` | G8 | `architecture-1.0.test.sh`, `bootstrap.test.sh` |
 | Product policy | `bin/lib/factory/config.py` (`Policy`) | G9 | `architecture-1.0.test.sh`, `pipeline.test.sh` |
-| Skills | `.agents/skills/{intake,design,harvest,merge,verify-tests,deploy,factory}`, factory rules in `triage`, `implement`, `code-review`, `feedback`, the shared preamble; `sweep` removed | G4, G5, G16 | `skills.test.sh` |
+| Skills | `skills/factory/{intake,design,harvest,merge,verify-tests,deploy,factory}`, factory rules in `triage`, `implement`, `code-review`, `feedback`, the shared preamble; `sweep` removed | G4, G5, G16 | `skills.test.sh` |
 | Local mode | `factory` skill, `bin/factory-up`, `factory-step claim\|complete\|release` | G14 | `pipeline.test.sh` |
 | Automation mode | `bin/factory-ops-render`, `templates/factory-ops/` | G15 | `architecture-1.0.test.sh` |
 | Dashboard | `dashboard/app.py`, `dashboard/Dockerfile`, `bin/factory-dashboard` | G13 | `pipeline.test.sh`, `architecture-1.0.test.sh` |

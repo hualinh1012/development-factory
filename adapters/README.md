@@ -21,7 +21,7 @@ The universal guardrails are the git hooks in `githooks/`, installed in every pr
 | | Claude Code | Codex |
 |---|---|---|
 | Layers loaded | Parent `CLAUDE.md` files, plus `--append-system-prompt-file` with the context file | Context file prepended to the prompt (Codex reads `AGENTS.md` only from the git root down) |
-| Skills | `--add-dir <factory>`: the factory's `.claude/skills` link to `.agents/skills` | Paths listed in the context file. No `--add-dir`: in Codex it grants write access |
+| Skills | `--add-dir <factory>`: the factory's `.claude/skills` link to `.agents/skills` (flat links into `skills/<group>/`) | Paths listed in the context file. No `--add-dir`: in Codex it grants write access |
 | Pre-tool guards | `PreToolUse` hook → `guards/` | None (Codex has no pre-tool hooks); git hooks still apply |
 | Step allowlist | `--permission-mode dontAsk` + `--allowedTools` from `workflows/steps.yaml`; in read-only steps the guard (`FACTORY_EDIT=false`) refuses edits outside the result folder | `--sandbox read-only` when the step may not edit, else `workspace-write`, plus `--add-dir <result folder>`; command allowlist not expressible |
 | Deny rules | `adapters/claude/settings.json` | Sandbox only |

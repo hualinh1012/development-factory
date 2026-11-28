@@ -22,7 +22,7 @@ What information the factory uses, which system owns each piece, and the formats
 | **Tracker how-to, status → label map** | Workspace `docs/agents/` | Product owner | Agents, tracker adapter |
 | **Factory process**: steps, statuses, limits, rules, model tiers | Factory `workflows/`, `rules/` | Factory maintainer (by PR) | All components |
 | **Products served** in automation mode: workspace URL, factory version, enabled | Factory ops repo `products.yaml` | Factory maintainer / operator (by PR) | Automation workflows, dashboard |
-| **Skills and their upstream origin** | Factory `.agents/skills/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
+| **Skills and their upstream origin** | Factory `skills/<group>/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
 | **Run record** | The step report comment on the ticket; also `runs/*.jsonl` on the machine that ran it (debugging only, not needed for anything) | Step worker, launcher | Dashboard (from the comment) |
 | **Step report**: what a run did, its summary, what's next | Ticket tracker (a report comment on the ticket) | Step worker, supervisor, local conductor | Dashboard, people |
 | **Dashboard view**: queues, timelines, metrics | Nobody: held in the dashboard's memory and rebuilt from the tickets at any time | Dashboard sync | Dashboard UI, local conductor |
@@ -88,7 +88,7 @@ factory_version: v0.2.0
 product: example
 tracker:                         # new: how the tracker adapter reaches the tracker
   type: github
-  repo: example/example-workspace
+  repo: example/example
 deploy:                          # new: product-level deploy, verification and rollback (L10)
   command: "make deploy ENV=prod"
   verify: "make smoke ENV=prod"
