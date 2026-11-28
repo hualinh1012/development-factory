@@ -19,7 +19,7 @@ for f in "${files[@]}"; do
       source '$ROOT/tests/lib.sh'
       source '$ROOT/tests/helpers/fixtures.sh'
       source '$f'
-      trap cleanup_tmp EXIT
+      trap 'rc=\$?; cleanup_tmp; exit \$rc' EXIT
       set -e
       $t
     " 2>&1)"; then
