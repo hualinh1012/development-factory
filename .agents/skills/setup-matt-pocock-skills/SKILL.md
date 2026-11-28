@@ -6,6 +6,14 @@ disable-model-invocation: true
 
 # Setup Matt Pocock's Skills
 
+## Factory rules
+
+Read [the factory preamble](../_shared/factory-preamble.md) first. When the repo is a factory **workspace** (it holds product docs and lists code repos, rather than holding code), this skill must leave it satisfying the [workspace contract](../../../contract/workspace-contract.md):
+- Also write `repos.yaml` from [templates/repos.yaml](../../../templates/repos.yaml): ask for the product name and each repo's URL, branch, `owns` areas, `protected` globs and test command. Pin `factory_version` to the factory's current tag.
+- In Section B, map **every** factory status and size (the table in the contract), not only the five triage roles. Status labels are exclusive.
+- Make sure `CLAUDE.md` contains `@AGENTS.md`, and add a "Factory" note to `AGENTS.md` saying the workspace follows contract v1 and gets its skills from the factory.
+- Finish by running the factory's `bin/lib/contract.sh` check (`validate_workspace <dir>`) and fix anything it reports.
+
 Scaffold the per-repo configuration that the engineering skills assume:
 
 - **Issue tracker**: where issues live (GitHub by default; local markdown is also supported out of the box)

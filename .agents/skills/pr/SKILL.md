@@ -9,6 +9,10 @@ metadata:
     url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
 ---
 
+## Factory rules
+
+Read [the factory preamble](../_shared/factory-preamble.md) first. Factory PRs use [templates/pr.md](../../../templates/pr.md), link their ticket, start as drafts, and must meet the [PR checklist](../../../rules/pr-checklist.md).
+
 Use this template for writing the PR body:
 
 ```markdown

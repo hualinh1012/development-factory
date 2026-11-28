@@ -24,6 +24,8 @@ skills:
       - upstream: mattpocock
         path: "skills/engineering/domain-modeling"
         commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  feedback:
+    sources: []
   grill-me:
     sources:
       - upstream: mattpocock
@@ -84,6 +86,10 @@ skills:
       - upstream: mattpocock
         path: "skills/engineering/setup-matt-pocock-skills"
         commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  sweep:
+    sources: []
+  sync-matt-pocock-skills:
+    sources: []
   tdd:
     sources:
       - upstream: mattpocock

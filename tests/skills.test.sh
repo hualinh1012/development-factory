@@ -41,3 +41,60 @@ test_sync_clean_at_pin() {
   local bad; bad="$(jq -r '.skills | to_entries[] | select(.value.status != "unchanged" and .value.status != "ours-only") | .key' <<<"$r")"
   assert_eq "" "$bad" "unexpected sync status: $bad"
 }
+
+# ---- factory adaptations (Task 9)
+
+test_adapted_skills_have_factory_rules() {
+  local s
+  for s in triage implement code-review pr tdd setup-matt-pocock-skills; do
+    assert_contains "$(cat "$SK/$s/SKILL.md")" "## Factory rules"
+    assert_contains "$(cat "$SK/$s/SKILL.md")" "_shared/factory-preamble.md"
+  done
+}
+
+test_preamble_links_resolve() {
+  local f="$SK/_shared/factory-preamble.md" l
+  assert_file "$f"
+  while IFS= read -r l; do
+    assert_file "$SK/_shared/$l"
+  done < <(grep -oE '\]\([^)#]+\)' "$f" | sed 's/^](//; s/)$//' | grep -v '^http')
+}
+
+test_factory_only_skills_in_lock_with_no_sources() {
+  local s
+  for s in feedback sweep sync-matt-pocock-skills; do
+    assert_file "$SK/$s/SKILL.md"
+    assert_eq 0 "$(yq ".skills.\"$s\".sources | length" "$FACTORY_ROOT/skills.lock.yaml")"
+  done
+}
+
+test_triage_mentions_all_statuses() {
+  local t s; t="$(cat "$SK/triage/SKILL.md")"
+  for s in triage needs-info ready-for-agent ready-for-human in-progress in-review changes-requested approved needs-human wontfix; do
+    assert_contains "$t" "\`$s\`"
+  done
+  assert_contains "$t" "repos.yaml"
+  assert_contains "$t" "owns"
+}
+
+test_feedback_cap_is_3() {
+  assert_contains "$(cat "$SK/feedback/SKILL.md")" "factory:feedback-cycle"
+  assert_contains "$(cat "$FACTORY_ROOT/workflows/limits.md")" "| Review → fix cycles per PR | 3 |"
+  assert_contains "$(cat "$SK/feedback/SKILL.md")" "limits.md"
+}
+
+test_sync_skill_never_merges() {
+  local t; t="$(cat "$SK/sync-matt-pocock-skills/SKILL.md")"
+  assert_contains "$t" "bin/sync-upstream-skills"
+  assert_contains "$t" "Never merge"
+}
+
+test_sync_reports_ours_only() {
+  [[ "${NETWORK_TESTS:-0}" == 1 ]] || return 0
+  local r; r="$("$FACTORY_ROOT/bin/sync-upstream-skills" merge --upstream mattpocock --ref "$PIN")"
+  local s
+  for s in triage implement code-review pr tdd setup-matt-pocock-skills; do
+    assert_eq ours-only "$(jq -r ".skills.\"$s\".status" <<<"$r")" "$s"
+  done
+  assert_eq unchanged "$(jq -r '.skills.grilling.status' <<<"$r")"
+}

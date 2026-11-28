@@ -6,6 +6,19 @@ disable-model-invocation: true
 
 # Triage
 
+## Factory rules
+
+Read [the factory preamble](../_shared/factory-preamble.md) first. In a factory product tree this skill is the **Triage** stage ([stages](../../../workflows/stages.md)) and these rules extend the role model below:
+
+- **States are the factory statuses**: `triage` (the upstream `needs-triage` role), `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, and also `in-progress`, `in-review`, `changes-requested`, `approved`, `needs-human`, which later stages set. Use the labels doc for their label strings. They are exclusive: remove the old status label when setting a new one.
+- **Definition of Ready:** check every item of [definition-of-ready.md](../../../rules/definition-of-ready.md). Anything missing → `needs-info` with the triage-notes template.
+- **Route:** pick the target repo from `repos.yaml`, matching the ticket against each repo's `owns` list and the workspace architecture docs. Write `Target repo: <name>` in the agent brief.
+- **Size** it `XS`, `S`, `M` or `L` and apply the size label.
+- **Split** a ticket that needs more than one repo: use the `to-tickets` skill to create per-repo child tickets with explicit order (blocking links), each triaged on its own; the parent stays open as the tracker.
+- **Eligibility:** `ready-for-agent` only when [eligibility.md](../../../rules/eligibility.md) holds (size `XS`/`S`, one repo, no `protected` paths). Otherwise `ready-for-human`, saying why.
+- **Protected paths:** if the work touches a `protected` glob in `repos.yaml`, never `ready-for-agent`; use `ready-for-human`, or `needs-human` when a decision is needed first.
+- **Unattended run** (`bin/factory-run --stage triage`): step 2 ("Wait for direction") and the maintainer questions don't apply. Decide by these rules, post the brief or triage notes, set the status, and end the run.
+
 Move issues on the project issue tracker through a small state machine of triage roles.
 
 If this repo treats external pull requests as a request surface (see the issue-tracker config), triage covers them too: **a PR is an issue with attached code**, using the same roles, same states, and same machine, with a few deltas marked "for a PR" below. Resolve a bare `#42` to an issue or PR per the tracker config.
