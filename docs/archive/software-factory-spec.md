@@ -1,4 +1,6 @@
-# Software Factory — Specification
+# Software Factory — Specification (archived)
+
+> **Archived 2026-11-28.** Superseded by the target architecture in [docs/architecture](../architecture/README.md). Kept for its history, risks table and reference projects; don't update it.
 
 > **Status:** Draft v0.2 (aligned with the Phase 0 design)
 > **Date:** 2026-11-28

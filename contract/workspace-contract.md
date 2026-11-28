@@ -1,6 +1,6 @@
 # Workspace contract (v1)
 
-Every product workspace (L2) provides these files. The factory reads them instead of hard-coding anything about a product. `bin/bootstrap.sh` refuses to build a product tree whose workspace does not satisfy the contract.
+Every product workspace provides these files. The factory reads them instead of hard-coding anything about a product. `bin/bootstrap.sh` refuses to build a product tree whose workspace does not satisfy the contract.
 
 | Path (from workspace root) | Purpose |
 |---|---|

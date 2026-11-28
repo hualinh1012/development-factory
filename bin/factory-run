@@ -80,8 +80,8 @@ CTX="$TMP/context.md"
   echo
   echo "You are working inside a factory product tree. Read these files before acting, in this order (later layers may only tighten earlier ones):"
   echo
-  echo "1. Factory rules (L1): $FACTORY/AGENTS.md"
-  echo "2. Workspace context (L2): $WS/AGENTS.md"
+  echo "1. Factory layer rules: $FACTORY/AGENTS.md"
+  echo "2. Workspace layer context: $WS/AGENTS.md"
   echo "3. Issue tracker how-to: $WS/$(contract_path "$WS" issue_tracker)"
   echo "4. Status labels: $WS/$(contract_path "$WS" labels)"
   echo "5. Repo facts: $WS/repos.yaml"

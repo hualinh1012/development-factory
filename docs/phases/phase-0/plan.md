@@ -1,18 +1,16 @@
 # Factory Phase 0 (Scaffold) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Turn this repo into the generic L1 factory: it has guardrails for any coding agent, a workspace contract, a bootstrap, a multi-agent launcher, factory-owned copies of the Matt Pocock skills with a lockfile-based upstream sync, and a contract-compliant hold-or-fold workspace.
 
 **Architecture:** Plain bash scripts with small python3 (stdlib only) helpers. Agent-neutral logic lives in `guards/` and `bin/`. Per-agent wiring lives in `adapters/<agent>/`. Skills live in `.agents/skills/`, with `.claude/skills` as a symlink to it. Product facts are read from the workspace contract files (`repos.yaml`, `AGENTS.md`, `docs/agents/*.md`) and never copied into the factory.
 
 **Tech Stack:** bash 3.2+ (macOS default), git ≥ 2.30, `yq` v4 (mikefarah), `jq`, python3 ≥ 3.9 (stdlib only), optional `gitleaks`. Tests are plain bash scripts with a tiny assert library and no test framework.
 
-**Spec:** `docs/superpowers/specs/2026-11-27-factory-phase0-design.md` (approved), parent `software-factory-spec.md`.
+**Spec:** `docs/phases/phase-0/design.md` (approved), parent `docs/archive/software-factory-spec.md`.
 
 ## Global Constraints
 
-- **Genericity:** nothing outside `products/`, `docs/superpowers/` and `tests/fixtures/` may contain `hold-or-fold`, `holdorfold` or `poker` (case-insensitive). Enforced by `tests/genericity.test.sh`.
+- **Genericity:** nothing outside `products/`, `docs/phases/` and `tests/fixtures/` may contain `hold-or-fold`, `holdorfold` or `poker` (case-insensitive). Enforced by `tests/genericity.test.sh`.
 - **Instruction files:** `AGENTS.md` is the instruction file at every layer. `CLAUDE.md` contains exactly `@AGENTS.md`.
 - **Skills location:** `.agents/skills/<name>/SKILL.md`. `.claude/skills` is a relative symlink to `../.agents/skills`.
 - **Workspace location:** `products/<workspace-repo-name>/`, gitignored by the factory.
@@ -75,7 +73,7 @@
 - [ ] **Step 4:** Run `tests/run.sh tests/harness.test.sh`. Expected: it fails because the libs don't exist yet.
 - [ ] **Step 5:** Implement `tests/lib.sh`, `tests/run.sh` and `tests/helpers/fixtures.sh`. `run.sh` first checks that `yq`, `jq`, `git` and `python3` exist; if any is missing it prints `missing dependency: <name> (brew install <name>)` and exits 1.
 - [ ] **Step 6:** Run `tests/run.sh`. Expected: 3 PASS.
-- [ ] **Step 7:** Commit `chore: test harness and ignore rules` (also commit `software-factory-spec.md` and `docs/superpowers/` as they are).
+- [ ] **Step 7:** Commit `chore: test harness and ignore rules` (also commit `software-factory-spec.md` and `docs/phases/` as they are).
 
 ### Task 2: Agent-neutral guards
 

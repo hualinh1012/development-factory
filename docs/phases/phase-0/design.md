@@ -1,8 +1,8 @@
 # Factory Phase 0: Scaffold — Design
 
 **Date:** 2026-11-27
-**Status:** Approved by the user 2026-11-27
-**Parent spec:** [`software-factory-spec.md`](../../../software-factory-spec.md) (§9 Phase 0)
+**Status:** Approved 2026-11-27 · Built on branch `phase0-scaffold`. The target architecture in [docs/architecture](../../architecture/README.md) supersedes this design wherever they differ.
+**Parent spec:** [`software-factory-spec.md`](../../archive/software-factory-spec.md) (§9 Phase 0)
 **First product:** `hold-or-fold` (`products/hold-or-fold-workspace`)
 
 ## 1. Intent
@@ -233,7 +233,7 @@ A script `bin/sync-upstream-skills` does steps 1–3 deterministically; the skil
 - **Protected paths:** hard block in Phase 0. No agent implements code before Phase 2, so the human-approval path (a ticket label read by the hook) is designed in Phase 2.
 - **Platforms:** bash on macOS and Linux. Windows users run through WSL. The workspace README keeps a manual PowerShell fallback.
 - **Repo URLs:** HTTPS in `repos.yaml`. Locally it uses the user's git credentials; in the cloud a token is set up through `gh auth setup-git`.
-- **Genericity grep:** excludes `products/`, `docs/superpowers/` and the spec's example blocks.
+- **Genericity grep:** excludes `products/`, `docs/phases/` and the spec's example blocks.
 
 ## 12. Left to the builder
 - Wording of rules, rubric and skill bodies (following spec §4–5).

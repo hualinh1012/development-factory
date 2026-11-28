@@ -9,7 +9,7 @@ test_agents_md_short_and_has_precedence() {
   local f="$FACTORY_ROOT/AGENTS.md"
   assert_file "$f"
   [[ "$(wc -l < "$f")" -le 120 ]] || _fail "AGENTS.md longer than 120 lines"
-  assert_contains "$(cat "$f")" "L1"
+  assert_contains "$(cat "$f")" "factory > workspace > repo"
   assert_contains "$(cat "$f")" "repos.yaml"
 }
 

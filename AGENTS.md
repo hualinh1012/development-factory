@@ -1,10 +1,10 @@
-# Factory (L1)
+# Factory
 
-This repo is the **factory**: the product-agnostic layer of an AI software factory. It holds guardrails, the delivery process, stage skills and tooling. It never holds product facts. Those live in a product **workspace** (L2) under `products/<name>-workspace/`, and code lives in the product's **repos** (L3) under `<workspace>/repos/<name>/`.
+This repo is the **factory layer**: the product-agnostic part of an AI software factory. It holds guardrails, the delivery process, skills and tooling, and never product facts. Product facts live in a **workspace layer** under `products/<name>-workspace/`; code lives in the **repo layer** under `<workspace>/repos/<name>/`. "L1"–"L10" name pipeline steps, never layers.
 
 ## Precedence
 
-`L1 factory > L2 workspace > L3 repo`
+`factory > workspace > repo`
 
 - A lower layer may **add** or **tighten** a rule, never relax one.
 - A workspace tightens a factory rule by stating the stricter value in its own `AGENTS.md` (for example "review → fix cycles per PR: 2"). Apply the stricter value. If a lower layer states a looser value, ignore it and say so in your output.
@@ -40,8 +40,9 @@ This repo is the **factory**: the product-agnostic layer of an AI software facto
 
 | Path | What |
 |---|---|
-| [`workflows/state-machine.md`](workflows/state-machine.md) | Ticket statuses and transitions |
-| [`workflows/stages.md`](workflows/stages.md) | The five stages, what triggers each, what it may do |
+| [`docs/`](docs/README.md) | Read when designing or changing the factory: the docs index says which doc and section owns each fact |
+| [`workflows/state-machine.md`](workflows/state-machine.md) | Ticket statuses and transitions (Phase 0, operative today) |
+| [`workflows/stages.md`](workflows/stages.md) | The five Phase 0 stages, what triggers each, what it may do |
 | [`workflows/limits.md`](workflows/limits.md) | Loop caps and runtime limits |
 | [`rules/`](rules/) | Definition of Ready, eligibility, PR checklist, review rubric |
 | [`contract/workspace-contract.md`](contract/workspace-contract.md) | What every product workspace must provide |
@@ -53,6 +54,6 @@ This repo is the **factory**: the product-agnostic layer of an AI software facto
 
 ## Vocabulary
 
-- **Task**: a kind of work the factory performs (triage, implement, review, feedback, sweep). In this repo a task is also called a *stage*.
-- **Trigger**: the event that starts a run. **Run**: one execution of a stage. **Runner**: the disposable machine a run executes on.
-- **Ticket tracker** and **git host**: where tickets and PRs live. Humans act there; runs never wait for a human.
+- **Step** (L1–L10): one pipeline step of the target architecture. Phase 0 code calls its five steps *stages*.
+- **Run**: one execution of a step on one ticket. **Runner**: the disposable machine it runs on.
+- **Ticket tracker** and **git host**: where tickets and PRs live. People act there; runs never wait for a person.
