@@ -3,7 +3,8 @@
 # v1 is enough for the launcher; the pull pipeline (step worker, supervisor, dashboard) needs v2.
 
 SUPPORTED_CONTRACT_VERSIONS="1 2"
-FACTORY_STEPS_YAML="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/workflows/steps.yaml"
+# ${BASH_SOURCE[0]} in bash; $0 is the sourced file in zsh
+FACTORY_STEPS_YAML="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)/workflows/steps.yaml"
 
 # contract_path <ws_dir> <key: issue_tracker|labels>: echo the configured relative path.
 contract_path() {
@@ -51,7 +52,13 @@ validate_workspace() {
     [[ -z "$rn" || "$rn" == null ]] && continue
     [[ "$rn" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || problems+=("invalid: repo name $rn (letters, digits, . _ - only)")
   done < <(yq '.repos[].name' "$ws/repos.yaml")
-  if git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$ws" check-ignore -q "repos/__factory_probe__"; then
+  local single; single="$(yq '[.repos[] | select(.path == ".")] | length' "$ws/repos.yaml")"
+  if [[ "$single" -gt 0 && "$n" -ne 1 ]]; then
+    problems+=("invalid: a repo with path '.' (single-repo product) must be the only repo")
+  fi
+  local badpath; badpath="$(yq '[.repos[] | select(has("path") and .path != ".")] | length' "$ws/repos.yaml")"
+  [[ "$badpath" == 0 ]] || problems+=("invalid: repos[].path may only be '.' (the workspace itself)")
+  if [[ "$single" == 0 ]] && git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$ws" check-ignore -q "repos/__factory_probe__"; then
     problems+=("invalid: repos/ is not gitignored (add /repos/* to .gitignore, keeping README.md, AGENTS.md, CLAUDE.md)")
   fi
   local dup
@@ -75,7 +82,9 @@ validate_v2() {
     *) echo "invalid: tracker.type '$t' is not supported (github, local)" ;;
   esac
   local labels="$ws/$(contract_path "$ws" labels)" st bt=$'\x60'
-  if [[ -f "$labels" ]]; then
+  if [[ ! -f "$FACTORY_STEPS_YAML" ]]; then
+    echo "invalid: cannot read the factory's workflows/steps.yaml to check the labels doc"
+  elif [[ -f "$labels" ]]; then
     while IFS= read -r st; do
       [[ "$st" == none ]] && continue
       grep -qE "^\|[[:space:]]*${bt}${st}${bt}[[:space:]]*\|" "$labels" || echo "invalid: labels doc does not map status $st"

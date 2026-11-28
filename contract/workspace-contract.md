@@ -36,6 +36,7 @@ protected:                     # optional; globs agents may not edit in any repo
 repos:                         # required; at least one
   - name: example-api          # required; folder under repos/ (letters, digits, . _ - only)
     url: https://github.com/example/example-api.git   # required; HTTPS preferred
+    path: .                    # optional; only "." : this repo is the workspace itself (single-repo product)
     branch: main               # required; default branch
     owns: [billing, public-api]  # optional; areas this repo owns, used by triage to route tickets
     protected: ["internal/auth/**"]  # optional; repo-relative globs agents may not edit
@@ -46,6 +47,10 @@ repos:                         # required; at least one
 ```
 
 Globs: `**` matches any number of path segments (including none), `*` matches within one segment.
+
+## Single-repo products
+
+A small product can skip the separate workspace: the code repo carries the workspace files itself (`repos.yaml`, `factory-policy.yaml`, `CODEOWNERS`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`) and its one `repos` entry has `path: .`. It must be the only repo, and it needs no `repos/` folder. Bootstrap installs the factory git hooks in it, and runs work in its root. The workspace guardrail files are then off-limits to agents inside the code repo too, as are `.github/**` and `.gitignore`.
 
 ## Status labels
 

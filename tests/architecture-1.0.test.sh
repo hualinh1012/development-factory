@@ -159,3 +159,11 @@ test_ops_render_workflows() {
   assert_not_contains "$(cat "$d/.github/workflows/step-L2.yml")" "permission-contents: write"
   assert_contains "$(cat "$d/.github/workflows/step-L8.yml")" "permission-contents: write"
 }
+
+test_contract_check_works_when_sourced_from_zsh() {
+  command -v zsh >/dev/null || return 0
+  _ws
+  sed -i '' '/`merging`/d' "$WS/docs/agents/triage-labels.md"
+  local out; out="$(cd "$FACTORY_ROOT" && zsh -c "source bin/lib/contract.sh; validate_workspace '$WS'")" || true
+  assert_contains "$out" "does not map status merging"
+}

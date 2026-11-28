@@ -48,7 +48,11 @@ PRODUCT="${TARGET%%/*}"
 REPO=""; [[ "$TARGET" == */* ]] && REPO="${TARGET#*/}"
 WS="$PRODUCTS/$PRODUCT"
 [[ -f "$WS/repos.yaml" ]] || { echo "no workspace at $WS (run bin/bootstrap.sh first)" >&2; exit 1; }
-DIR="$WS"; [[ -n "$REPO" ]] && DIR="$WS/repos/$REPO"
+DIR="$WS"
+# a repo with `path: .` is the workspace itself (single-repo product)
+if [[ -n "$REPO" && "$(yq ".repos[] | select(.name == \"$REPO\") | .path // \"\"" "$WS/repos.yaml")" != "." ]]; then
+  DIR="$WS/repos/$REPO"
+fi
 [[ -d "$DIR" ]] || { echo "no such folder: $DIR" >&2; exit 1; }
 DIR="$(cd "$DIR" && pwd -P)"
 TOP="$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null || true)"

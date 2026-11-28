@@ -80,13 +80,15 @@ def default_branches(repo_dir, remote="origin"):
     if ry and top:
         ws = os.path.dirname(ry)
         rel = os.path.relpath(os.path.realpath(top), os.path.realpath(ws)).split(os.sep)
-        if len(rel) == 2 and rel[0] == "repos":
-            try:
-                for repo in yaml_json(ry).get("repos") or []:
-                    if repo.get("name") == rel[1] and repo.get("branch"):
-                        return {repo["branch"]}
-            except Exception:
-                pass
+        try:
+            for repo in yaml_json(ry).get("repos") or []:
+                if not repo.get("branch"):
+                    continue
+                if (len(rel) == 2 and rel[0] == "repos" and repo.get("name") == rel[1]) or \
+                        (rel == ["."] and repo.get("path") == "."):
+                    return {repo["branch"]}
+        except Exception:
+            pass
     return {"main", "master"}
 
 

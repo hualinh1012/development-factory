@@ -51,7 +51,13 @@ def main():
     parts = rel.split(os.sep)
     if in_run and parts[0] != "repos" and glob_match("/".join(parts), GUARDRAIL_FILES):
         deny(f"'{rel}' configures the factory guardrails; agents may not edit it during a factory run")
-    if len(parts) > 2 and parts[0] == "repos":
+    single = next((r for r in cfg.get("repos") or [] if r.get("path") == "."), None)
+    if single:
+        # single-repo product: workspace-relative is repo-relative
+        globs += as_list(single.get("protected"))
+        if in_run:
+            globs += DEFAULT_PROTECTED
+    elif len(parts) > 2 and parts[0] == "repos":
         name = parts[1]
         rel = "/".join(parts[2:])
         for repo in cfg.get("repos") or []:

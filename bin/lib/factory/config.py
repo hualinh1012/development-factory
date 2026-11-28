@@ -131,7 +131,18 @@ class Workspace:
                 return r
         return None
 
+    @property
+    def single_repo(self):
+        """The repo that is the workspace itself (`path: .`), or None."""
+        for r in self.repos_yaml.get("repos") or []:
+            if r.get("path") == ".":
+                return r
+        return None
+
     def repo_dir(self, name):
+        r = self.repo(name)
+        if r and r.get("path") == ".":
+            return self.path
         return os.path.join(self.path, "repos", name)
 
     def protected_globs(self, repo_name=None):
