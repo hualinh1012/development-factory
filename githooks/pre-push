@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Factory pre-push: blocks pushes to the default branch and non-fast-forward (force) pushes.
+set -euo pipefail
+ZERO="0000000000000000000000000000000000000000"
+
+remote="${1:-origin}"
+default="$(git symbolic-ref --short "refs/remotes/$remote/HEAD" 2>/dev/null || true)"
+default="${default#"$remote"/}"
+default="${default:-main}"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -z "${remote_ref:-}" ]] && continue
+  if [[ "$remote_ref" == "refs/heads/$default" ]]; then
+    echo "factory guard: pushing to the default branch '$default' is not allowed; open a PR" >&2
+    exit 1
+  fi
+  if [[ "$local_sha" == "$ZERO" ]]; then
+    echo "factory guard: deleting remote branches is not allowed" >&2
+    exit 1
+  fi
+  if [[ "$remote_sha" != "$ZERO" ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "factory guard: non-fast-forward (force) push to $remote_ref is not allowed" >&2
+    exit 1
+  fi
+done
+exit 0
