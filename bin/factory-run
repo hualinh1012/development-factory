@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# factory-run --agent <name> [--stage <stage>] [--ticket <id>] [--model <m>] [--prompt <text>]
+#             <product>[/<repo>] [-- extra agent args]
+#
+# Starts a coding agent in a product repo (or the workspace root when no repo is given)
+# with all three layers (factory, workspace, repo) and the factory skills loaded, and the
+# factory guardrails wired in. With --stage it runs headless with that stage's allowlist and
+# timeout (workflows/stages.yaml) and appends a line to runs/<date>.jsonl.
+# Agents: one folder per agent under adapters/ (claude, codex, ...).
+set -euo pipefail
+
+FACTORY="$(cd "$(dirname "$0")/.." && pwd)"
+source "$FACTORY/bin/lib/runlog.sh"
+PRODUCTS="${FACTORY_PRODUCTS_DIR:-$FACTORY/products}"
+
+# stage_skill <stage>: the skill folder that drives a stage
+stage_skill() { case "$1" in review) echo code-review ;; *) echo "$1" ;; esac; }
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+AGENT="" STAGE="" TICKET="" MODEL="" PROMPT="" TARGET="" EXTRA=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --agent) AGENT="$2"; shift 2 ;;
+    --stage) STAGE="$2"; shift 2 ;;
+    --ticket) TICKET="$2"; shift 2 ;;
+    --model) MODEL="$2"; shift 2 ;;
+    --prompt) PROMPT="$2"; shift 2 ;;
+    -h|--help) usage 0 ;;
+    --) shift; EXTRA=("$@"); break ;;
+    -*) echo "unknown option $1" >&2; usage 1 ;;
+    *) TARGET="$1"; shift ;;
+  esac
+done
+[[ -n "$AGENT" && -n "$TARGET" ]] || usage 1
+
+ADAPTER="$FACTORY/adapters/$AGENT"
+if [[ ! -f "$ADAPTER/profile.sh" ]]; then
+  echo "unknown agent '$AGENT'; available: $(ls "$FACTORY/adapters" | grep -v README | tr '\n' ' ')" >&2
+  exit 1
+fi
+
+PRODUCT="${TARGET%%/*}"
+REPO=""; [[ "$TARGET" == */* ]] && REPO="${TARGET#*/}"
+WS="$PRODUCTS/$PRODUCT"
+[[ -f "$WS/repos.yaml" ]] || { echo "no workspace at $WS (run bin/bootstrap.sh first)" >&2; exit 1; }
+DIR="$WS"; [[ -n "$REPO" ]] && DIR="$WS/repos/$REPO"
+[[ -d "$DIR" ]] || { echo "no such folder: $DIR" >&2; exit 1; }
+DIR="$(cd "$DIR" && pwd -P)"
+TOP="$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ "$(cd "${TOP:-/nonexistent}" 2>/dev/null && pwd -P)" != "$DIR" ]]; then
+  echo "$DIR is not the root of a git repository" >&2
+  exit 1
+fi
+
+# --- stage definition
+STAGE_JSON=""
+ALLOWED_COMMANDS=()
+TIMEOUT_S=""
+if [[ -n "$STAGE" ]]; then
+  STAGE_JSON="$(yq -o=json ".stages.\"$STAGE\" // \"\"" "$FACTORY/workflows/stages.yaml")"
+  [[ "$STAGE_JSON" != '""' ]] || { echo "unknown stage '$STAGE'" >&2; exit 1; }
+  while IFS= read -r c; do ALLOWED_COMMANDS+=("$c"); done < <(jq -r '.commands[]' <<<"$STAGE_JSON")
+  if [[ "$(jq -r '.repo_commands // false' <<<"$STAGE_JSON")" == true && -n "$REPO" ]]; then
+    while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
+      < <(yq ".repos[] | select(.name == \"$REPO\") | .commands // {} | .[]" "$WS/repos.yaml")
+  fi
+  TIMEOUT_S="${FACTORY_TIMEOUT_S:-$(( $(jq -r '.timeout_min' <<<"$STAGE_JSON") * 60 ))}"
+fi
+STAGE_EDIT=false
+[[ -n "$STAGE_JSON" ]] && STAGE_EDIT="$(jq -r '.edit // false' <<<"$STAGE_JSON")"
+
+# --- context file: the three layers, contract docs, skills
+source "$FACTORY/bin/lib/contract.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-run.XXXXXX")"
+[[ "${FACTORY_KEEP_CTX:-0}" == 1 ]] || trap 'rm -rf "$TMP"' EXIT
+CTX="$TMP/context.md"
+{
+  echo "# Factory context"
+  echo
+  echo "You are working inside a factory product tree. Read these files before acting, in this order (later layers may only tighten earlier ones):"
+  echo
+  echo "1. Factory rules (L1): $FACTORY/AGENTS.md"
+  echo "2. Workspace context (L2): $WS/AGENTS.md"
+  echo "3. Issue tracker how-to: $WS/$(contract_path "$WS" issue_tracker)"
+  echo "4. Status labels: $WS/$(contract_path "$WS" labels)"
+  echo "5. Repo facts: $WS/repos.yaml"
+  [[ -n "$REPO" ]] && echo "6. The repo's own AGENTS.md (if any): $DIR/AGENTS.md"
+  echo
+  echo "Factory skills are in $FACTORY/.agents/skills/<name>/SKILL.md."
+  if [[ -n "$STAGE" ]]; then
+    echo
+    echo "## This run"
+    echo "- Stage: $STAGE"
+    [[ -n "$TICKET" ]] && echo "- Ticket: $TICKET"
+    echo "- Follow the stage skill: $FACTORY/.agents/skills/$(stage_skill "$STAGE")/SKILL.md"
+    echo "- Allowed commands: $(printf '%s; ' "${ALLOWED_COMMANDS[@]}")"
+    echo "- File edits allowed: $STAGE_EDIT"
+  fi
+} > "$CTX"
+
+if [[ -z "$PROMPT" && -n "$STAGE" ]]; then
+  PROMPT="Run the factory '$STAGE' stage${TICKET:+ for ticket $TICKET}, following the context you were given."
+fi
+
+# --- adapter
+source "$ADAPTER/profile.sh"
+MODE=interactive; [[ -n "$STAGE" ]] && MODE=headless
+AGENT_ARGS=()
+agent_build_args "$MODE"
+
+log_run() {
+  [[ -n "$STAGE" ]] || return 0
+  runlog_append "$(jq -n --arg ticket "$TICKET" --arg stage "$STAGE" --arg product "$PRODUCT" --arg repo "$REPO" \
+    --arg agent "$AGENT" --arg model "${MODEL:-default}" \
+    --arg fv "$(git -C "$FACTORY" describe --tags --always 2>/dev/null || echo unknown)" \
+    --argjson dur "$1" --arg outcome "$2" --argjson code "$3" \
+    '{ts: (now | todate), ticket: $ticket, stage: $stage, product: $product, repo: $repo, agent: $agent,
+      model: $model, factory_version: $fv, duration_s: $dur, outcome: $outcome, exit_code: $code}')"
+}
+
+BIN="$(agent_bin)"
+if ! command -v "$BIN" >/dev/null 2>&1; then
+  echo "agent '$AGENT' is not installed ($BIN not on PATH). Install: $(agent_install_hint)" >&2
+  log_run 0 agent-missing 127
+  exit 127
+fi
+
+cd "$DIR"
+if [[ "$MODE" == interactive ]]; then
+  "$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}"
+  exit $?
+fi
+
+start=$(date +%s)
+"$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}" &
+pid=$!
+# watchdog: stop the agent after TIMEOUT_S. Its stdio is detached so callers capturing our
+# output don't wait on it, and it exits on its own as soon as the agent is gone.
+(
+  waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [[ $waited -ge $TIMEOUT_S ]]; then
+      touch "$TMP/timed-out"
+      kill -TERM "$pid" 2>/dev/null
+      sleep 10
+      kill -KILL "$pid" 2>/dev/null
+      break
+    fi
+    sleep 1; waited=$((waited + 1))
+  done
+) </dev/null >/dev/null 2>&1 &
+watchdog=$!
+code=0
+wait "$pid" || code=$?
+wait "$watchdog" 2>/dev/null || true
+dur=$(( $(date +%s) - start ))
+if [[ -f "$TMP/timed-out" ]]; then
+  log_run "$dur" timeout 124
+  echo "stage '$STAGE' exceeded ${TIMEOUT_S}s and was stopped" >&2
+  exit 124
+fi
+if [[ $code -eq 0 ]]; then log_run "$dur" ok 0; else log_run "$dur" fail "$code"; fi
+exit "$code"
