@@ -98,3 +98,15 @@ test_secret_private_key_blocked() {
 }
 test_secret_clean_allowed() { _staged_repo; echo hello > a.txt; git add a.txt; assert_exit 0 "$G/scan-secrets" --staged; }
 test_secret_file_mode() { local t; t="$(mktmp)"; echo "token = 'abcdefghijklmnopqrstuvwxyz'" > "$t/c.env"; assert_exit 2 "$G/scan-secrets" "$t/c.env"; }
+
+test_remote_head_and_repos_yaml_branch_both_guarded() {
+  local t; t="$(mktmp)"
+  make_workspace "$t/ws" '[{"name":"api","url":"file:///x","branch":"develop"}]'
+  make_repo "$t/src"
+  make_bare_from "$t/src" "$t/api.git"
+  git clone -q "$t/api.git" "$t/ws/repos/api"
+  cd "$t/ws/repos/api"
+  assert_exit 2 _git_cmd "git push origin main"      # the remote's default branch
+  assert_exit 2 _git_cmd "git push origin develop"   # repos.yaml branch
+  assert_exit 0 _git_cmd "git push origin feat/x"
+}

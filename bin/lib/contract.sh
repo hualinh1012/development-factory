@@ -46,6 +46,14 @@ validate_workspace() {
     for field in name url branch; do
       [[ -n "$(yq ".repos[$i].$field // \"\"" "$ws/repos.yaml")" ]] || problems+=("invalid: repos[$i] missing $field")
     done
+    if [[ "$(yq ".repos[$i] | has(\"release_branch\")" "$ws/repos.yaml")" == true ]]; then
+      local rb; rb="$(yq ".repos[$i].release_branch // \"\"" "$ws/repos.yaml")"
+      if [[ -z "$rb" ]]; then
+        problems+=("invalid: repos[$i].release_branch is empty")
+      elif [[ "$rb" == "$(yq ".repos[$i].branch // \"\"" "$ws/repos.yaml")" ]]; then
+        problems+=("invalid: repos[$i].release_branch must differ from branch")
+      fi
+    fi
   done
   local rn
   while IFS= read -r rn; do

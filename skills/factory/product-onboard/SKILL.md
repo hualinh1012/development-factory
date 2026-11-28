@@ -17,7 +17,7 @@ One or more code repos (local paths or git URLs), and the person. A product that
 
 1. **Name it.** One short kebab-case name serves as the product name, the workspace folder `products/<product>/` and, for a single repo, the repo itself. Compare the name the person gives with the folder, the git remote and what the product calls itself in its README. When they differ, recommend the repo's name in step 3, because any other name means renaming the repo and the folder.
 2. **Read each code repo**, read-only, and note each finding with the file it came from:
-   - the remote and default branch (`gh repo view`), and the tracker repo, checked with `gh repo view` because a renamed repo still answers under its old name
+   - the remote and default branch (`gh repo view`), any long-lived integration branch such as `develop` (`git ls-remote --heads`), and the tracker repo, checked with `gh repo view` because a renamed repo still answers under its old name
    - the commands its PR-check workflow runs (`.github/workflows/`, other CI files), otherwise those in `package.json`, `Makefile`, `pyproject.toml` and the README
    - how it deploys (CI/CD, a pipeline behind an approval, by hand, not yet) and how it rolls back
    - areas it owns (folders, docs), and paths whose change is costly (infrastructure state, migrations, auth, pipeline IAM)
@@ -26,7 +26,7 @@ One or more code repos (local paths or git URLs), and the person. A product that
 3. **Ask the operating model.** Use the `grilling` round format: number every question, give your recommendation and the doc it comes from, and say in one line what the answer changes in the pipeline ([What each field changes](#what-each-field-changes)). Ask:
    - one repo or several, and, for one repo, whether it should be its own workspace
    - where tickets live
-   - who deploys and how
+   - who deploys and how, and the **branch model**: one branch (PRs into the default branch, deploy from it), or batched releases (PRs into an integration branch such as `develop`, a person merges it into `main` and deploys). Recommend one branch unless the person deploys in batches ([Branches](../../../contract/workspace-contract.md#branches))
    - how much agents may touch: infra, CI, content, migrations
 
    Recommend protected paths only after you have the answer to that last question.
@@ -46,7 +46,7 @@ One or more code repos (local paths or git URLs), and the person. A product that
 8. **Hand over.**
    - Commit with hooks on: on `factory/onboard`, or on the default branch of a workspace you created.
    - On the person's yes, push and open a PR. When SSH has no key, push once over HTTPS with `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push <https-url> factory/onboard`, leaving the remote as it is.
-   - End with a checklist of what only the person can do: merge the PR (or create the workspace's remote and push it), protect `factory-policy.yaml` with branch protection, set `FACTORY_SIGNING_KEY` where steps will run, and file human tickets for any CI or deploy work agents may not do. Add anything step 6 noted.
+   - End with a checklist of what only the person can do: merge the PR (or create the workspace's remote and push it), protect `factory-policy.yaml` with branch protection, and, with a `release_branch`: create `branch` from it, require PRs on both, set `target-branch: <branch>` in `.github/dependabot.yml` so dependency PRs don't land on the release branch, and point `deploy.verify` at the release branch, set `FACTORY_SIGNING_KEY` where steps will run, and file human tickets for any CI or deploy work agents may not do. Add anything step 6 noted.
    - Point at `product-grill`.
 
 ## Starting shapes
@@ -69,6 +69,8 @@ Say this to the person in their words when you ask:
 | `tracker` | Where the factory reads tickets and sets their status labels |
 | `commands.test`, `commands.lint` | What implement and review runs (L5, L6) must pass before a PR goes up |
 | `commands.e2e` | What L9 runs after merge (it runs `test` if this is unset) |
+| `branch` | Where agents branch from, which branch their PRs target, and what L8 merges into and L9 tests |
+| `release_branch` | Batched releases only: the branch the product deploys from. Only a person reaches it, by merging `branch` into it |
 | `owns` | Which repo triage sends a ticket to. Irrelevant with one repo; skip it |
 | `protected` | Paths agents can never edit, even when a ticket asks for it: a ticket that needs them goes to `ready-for-human`. CI config and the workspace files are already protected for every product |
 | `deploy.command` | The factory deploys a batch itself, only under a `factory` policy for L10 |

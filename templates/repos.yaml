@@ -13,7 +13,8 @@ protected:
 repos:
   - name: example-api
     url: https://github.com/example/example-api.git
-    branch: main
+    branch: main                 # factory PRs target this branch
+    # release_branch: main       # optional: deploy from here; then branch is e.g. develop
     owns: [api]
     protected: []
     commands:

@@ -71,3 +71,23 @@ test_single_repo_bootstrap() {
   [[ ! -e "$t/products/site/repos/site" ]] || _fail "single repo cloned into repos/"
   assert_eq "$FACTORY_ROOT/githooks" "$(git -C "$t/products/site" config core.hooksPath)"
 }
+
+test_single_repo_release_branch_guarded_with_branch() {
+  local d; d="$(mktmp)/site"; _single "$d"
+  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/repos.yaml"
+  assert_eq $'develop\nmain' "$("$G/default-branch" --remote "file:///x" "$d")"
+  ( cd "$d" && "$G/check-git-command" "git push origin develop" ) && _fail "push to develop allowed"
+  ( cd "$d" && "$G/check-git-command" "git push origin main" ) && _fail "push to main allowed"
+  ( cd "$d" && git switch -q -c feature && "$G/check-git-command" "git push -u origin feature" )
+}
+
+test_single_repo_release_branch_contract() {
+  local d; d="$(mktmp)/site"; _single "$d"
+  source "$FACTORY_ROOT/bin/lib/contract.sh"
+  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/repos.yaml"
+  assert_exit 0 validate_workspace "$d"
+  yq -i '.repos[0].release_branch = "develop"' "$d/repos.yaml"
+  assert_contains "$(validate_workspace "$d")" "release_branch must differ from branch"
+  yq -i '.repos[0].release_branch = ""' "$d/repos.yaml"
+  assert_contains "$(validate_workspace "$d")" "release_branch is empty"
+}

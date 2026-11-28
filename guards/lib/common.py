@@ -66,15 +66,16 @@ def _git(repo_dir, *args):
 
 
 def default_branches(repo_dir, remote="origin"):
-    """Branches to treat as the default branch of `repo_dir` when pushing to `remote`.
+    """Branches no one may push to directly in `repo_dir` when pushing to `remote`.
 
-    Order: the remote's recorded HEAD, then the repo's `branch` in the workspace repos.yaml,
-    else fail closed with both common defaults.
+    All of: the remote's recorded HEAD, and the repo's `branch` and `release_branch` in the
+    workspace repos.yaml. When none is known, fail closed with both common defaults.
     """
+    branches = set()
     if remote and "/" not in remote and ":" not in remote:
         ref = _git(repo_dir, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD")
         if ref.startswith(remote + "/"):
-            return {ref[len(remote) + 1:]}
+            branches.add(ref[len(remote) + 1:])
     top = _git(repo_dir, "rev-parse", "--show-toplevel")
     ry = find_repos_yaml(top) if top else None
     if ry and top:
@@ -82,14 +83,13 @@ def default_branches(repo_dir, remote="origin"):
         rel = os.path.relpath(os.path.realpath(top), os.path.realpath(ws)).split(os.sep)
         try:
             for repo in yaml_json(ry).get("repos") or []:
-                if not repo.get("branch"):
-                    continue
                 if (len(rel) == 2 and rel[0] == "repos" and repo.get("name") == rel[1]) or \
                         (rel == ["."] and repo.get("path") == "."):
-                    return {repo["branch"]}
+                    branches.update(b for b in (repo.get("branch"), repo.get("release_branch"))
+                                    if isinstance(b, str) and b)
         except Exception:
             pass
-    return {"main", "master"}
+    return branches or {"main", "master"}
 
 
 def as_list(v):

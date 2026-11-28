@@ -37,7 +37,8 @@ repos:                         # required; at least one
   - name: example-api          # required; folder under repos/ (letters, digits, . _ - only)
     url: https://github.com/example/example-api.git   # required; HTTPS preferred
     path: .                    # optional; only "." : this repo is the workspace itself (single-repo product)
-    branch: main               # required; default branch
+    branch: main               # required; the branch factory PRs target and L8 merges into
+    release_branch: main       # optional; the branch the product deploys from, reached only by PRs from `branch` (see below)
     owns: [billing, public-api]  # optional; areas this repo owns, used by triage to route tickets
     protected: ["internal/auth/**"]  # optional; repo-relative globs agents may not edit
     commands:                  # optional; commands step runs may execute in this repo
@@ -47,6 +48,12 @@ repos:                         # required; at least one
 ```
 
 Globs: `**` matches any number of path segments (including none), `*` matches within one segment.
+
+## Branches
+
+`branch` is where the factory works: L4 branches from it and opens its PRs against it, L8 merges into it, and L9 tests it. Keep the factory's checkout of each repo on `branch`.
+
+A product that deploys in batches sets `release_branch` too (for example `branch: develop`, `release_branch: main`). A person merges `branch` into `release_branch` with a merge commit and deploys from there; `deploy.verify` checks the release branch. Nothing else lands on `release_branch`, so there are no release or hotfix branches and no merge back. The guards refuse a direct push to `branch`, `release_branch` and the remote's default branch.
 
 ## Single-repo products
 

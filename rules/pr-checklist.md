@@ -8,4 +8,4 @@ Every agent PR satisfies all of these before it leaves draft.
 - [ ] No edits to protected paths; no secrets; no unrelated formatting churn
 - [ ] Repo-local docs updated if commands or setup changed
 - [ ] The merge risk is stated: one-way or two-way door, and the blast radius
-- [ ] Branch is not the default branch; nothing force-pushed
+- [ ] Base is the repo's `branch` from `repos.yaml`; the head is a feature branch, never `branch`, `release_branch` or the default branch; nothing force-pushed
