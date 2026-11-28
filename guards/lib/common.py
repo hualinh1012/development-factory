@@ -58,3 +58,39 @@ def _glob_to_regex(glob):
 
 def glob_match(relpath, globs):
     return next((g for g in globs if _glob_to_regex(g).match(relpath)), None)
+
+
+def _git(repo_dir, *args):
+    r = subprocess.run(["git", "-C", repo_dir, *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def default_branches(repo_dir, remote="origin"):
+    """Branches to treat as the default branch of `repo_dir` when pushing to `remote`.
+
+    Order: the remote's recorded HEAD, then the repo's `branch` in the workspace repos.yaml,
+    else fail closed with both common defaults.
+    """
+    if remote and "/" not in remote and ":" not in remote:
+        ref = _git(repo_dir, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD")
+        if ref.startswith(remote + "/"):
+            return {ref[len(remote) + 1:]}
+    top = _git(repo_dir, "rev-parse", "--show-toplevel")
+    ry = find_repos_yaml(top) if top else None
+    if ry and top:
+        ws = os.path.dirname(ry)
+        rel = os.path.relpath(os.path.realpath(top), os.path.realpath(ws)).split(os.sep)
+        if len(rel) == 2 and rel[0] == "repos":
+            try:
+                for repo in yaml_json(ry).get("repos") or []:
+                    if repo.get("name") == rel[1] and repo.get("branch"):
+                        return {repo["branch"]}
+            except Exception:
+                pass
+    return {"main", "master"}
+
+
+def as_list(v):
+    if v is None:
+        return []
+    return [v] if isinstance(v, str) else list(v)

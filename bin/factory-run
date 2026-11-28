@@ -127,6 +127,8 @@ if ! command -v "$BIN" >/dev/null 2>&1; then
 fi
 
 cd "$DIR"
+# Guards use these to protect the guardrail configuration during agent runs.
+export FACTORY_RUN=1 FACTORY_ROOT="$FACTORY"
 if [[ "$MODE" == interactive ]]; then
   "$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}"
   exit $?

@@ -33,32 +33,35 @@ name="$(basename "${URL%/}")"; name="${name%.git}"
 WS="$PRODUCTS/$name"
 mkdir -p "$PRODUCTS"
 
-# sync_repo <dir> <url> <branch> <label>: echo action
+# sync_repo <dir> <url> <branch> <label>: echo the action; return 1 on failure.
+# Bash disables `set -e` inside $(...), so every git call is checked explicitly.
 sync_repo() {
   local dir="$1" url="$2" branch="$3" label="$4"
   if [[ ! -d "$dir/.git" ]]; then
-    git clone -q --branch "$branch" "$url" "$dir"
-    echo cloned
-    return
+    if git clone -q --branch "$branch" -- "$url" "$dir" >&2; then echo cloned; return 0; fi
+    echo "failed: $label (clone of $url failed)" >&2; echo failed; return 1
   fi
   local cur; cur="$(git -C "$dir" branch --show-current)"
   if [[ -n "$(git -C "$dir" status --porcelain)" ]]; then
-    echo "skip: $label (dirty)" >&2; echo skipped; return
+    echo "skip: $label (dirty)" >&2; echo skipped; return 0
   fi
   if [[ "$cur" != "$branch" ]]; then
-    echo "skip: $label (on ${cur:-detached HEAD})" >&2; echo skipped; return
+    echo "skip: $label (on ${cur:-detached HEAD})" >&2; echo skipped; return 0
   fi
   local before; before="$(git -C "$dir" rev-parse HEAD)"
-  git -C "$dir" pull -q --ff-only
+  if ! git -C "$dir" pull -q --ff-only >&2; then
+    echo "failed: $label (cannot fast-forward; local and remote have diverged)" >&2; echo failed; return 1
+  fi
   [[ "$before" == "$(git -C "$dir" rev-parse HEAD)" ]] && echo up-to-date || echo updated
 }
 
-ws_branch="${REF:-}"
-if [[ -z "$ws_branch" ]]; then
-  ws_action="$(sync_repo "$WS" "$URL" "$(git ls-remote --symref "$URL" HEAD | awk '/^ref:/ {sub("refs/heads/","",$2); print $2}')" "$name")"
-else
-  ws_action="$(sync_repo "$WS" "$URL" "$REF" "$name")"
+ws_ref="$REF"
+[[ -n "$ws_ref" ]] || ws_ref="$(git ls-remote --symref -- "$URL" HEAD 2>/dev/null | awk '/^ref:/ {sub("refs/heads/","",$2); print $2}')"
+if [[ -z "$ws_ref" ]]; then
+  echo "cannot read workspace repository $URL (check the URL and your access)" >&2
+  exit 1
 fi
+ws_action="$(sync_repo "$WS" "$URL" "$ws_ref" "$name")" || { echo "workspace $name could not be cloned or updated" >&2; exit 1; }
 
 if ! problems="$(validate_workspace "$WS")"; then
   echo "workspace $name does not satisfy the factory workspace contract:" >&2
@@ -71,14 +74,19 @@ factory_version_check "$WS" "$FACTORY" "$STRICT" || exit 1
 rows=("$name|$(git -C "$WS" branch --show-current)|$(git -C "$WS" rev-parse --short HEAD)|$ws_action")
 n="$(yq '.repos | length' "$WS/repos.yaml")"
 mkdir -p "$WS/repos"
+failures=0
 for ((i = 0; i < n; i++)); do
   rname="$(yq ".repos[$i].name" "$WS/repos.yaml")"
   rurl="$(yq ".repos[$i].url" "$WS/repos.yaml")"
   rbranch="$(yq ".repos[$i].branch" "$WS/repos.yaml")"
   dir="$WS/repos/$rname"
-  action="$(sync_repo "$dir" "$rurl" "$rbranch" "$rname")"
-  git -C "$dir" config core.hooksPath "$FACTORY/githooks"
-  rows+=("$rname|$(git -C "$dir" branch --show-current)|$(git -C "$dir" rev-parse --short HEAD)|$action")
+  action="$(sync_repo "$dir" "$rurl" "$rbranch" "$rname")" || failures=$((failures + 1))
+  if [[ -d "$dir/.git" ]]; then
+    git -C "$dir" config core.hooksPath "$FACTORY/githooks"
+    rows+=("$rname|$(git -C "$dir" branch --show-current)|$(git -C "$dir" rev-parse --short HEAD)|$action")
+  else
+    rows+=("$rname|-|-|$action")
+  fi
 done
 
 printf '\n%-32s %-16s %-9s %s\n' REPO BRANCH SHA ACTION
@@ -86,4 +94,9 @@ for r in "${rows[@]}"; do
   IFS='|' read -r a b c d <<<"$r"
   printf '%-32s %-16s %-9s %s\n' "$a" "$b" "$c" "$d"
 done
+echo "factory git hooks are installed in every cloned repo (core.hooksPath)"
+if [[ $failures -gt 0 ]]; then
+  echo "$failures repo(s) failed; see the messages above" >&2
+  exit 1
+fi
 echo "product tree ready: $WS"

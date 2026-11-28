@@ -11,10 +11,12 @@ agent_build_args() {
   # settings with the hook path resolved to this factory checkout
   sed "s#__FACTORY__#$FACTORY#g" "$FACTORY/adapters/claude/settings.json" > "$TMP/claude-settings.json"
   if [[ "$mode" == headless ]]; then
-    local tools="Read,Grep,Glob" c
+    # dontAsk: anything not explicitly allowed is refused (no prompts, no user-level allow rules)
+    local tools="Read,Grep,Glob,Task" c
     [[ "$STAGE_EDIT" == true ]] && tools+=",Edit,Write"
     for c in "${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}"; do tools+=",Bash($c:*)"; done
-    AGENT_ARGS+=(-p "$PROMPT" --output-format json --allowedTools "$tools")
+    AGENT_ARGS+=(-p "$PROMPT" --output-format json --permission-mode dontAsk --allowedTools "$tools")
+    [[ "$STAGE_EDIT" == true ]] || AGENT_ARGS+=(--disallowedTools "Edit,Write,MultiEdit,NotebookEdit")
   fi
   AGENT_ARGS+=(--add-dir "$FACTORY" --add-dir "$WS"
     --settings "$TMP/claude-settings.json"

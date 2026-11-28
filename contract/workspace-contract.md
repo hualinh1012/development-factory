@@ -9,6 +9,7 @@ Every product workspace (L2) provides these files. The factory reads them instea
 | `CLAUDE.md` | One line: `@AGENTS.md` |
 | `docs/agents/issue-tracker.md` | How to read, list, create, label and comment on tickets in this product's tracker |
 | `docs/agents/triage-labels.md` | Which label string this product uses for each factory status (table below) |
+| `.gitignore` | Must ignore `/repos/*` (the cloned code repos), keeping `repos/README.md`, `AGENTS.md` and `CLAUDE.md` |
 
 The two `docs/agents/` paths can be moved with `agents.issue_tracker` and `agents.labels` in `repos.yaml`. Everything else (architecture, ADRs, specs, glossary) is found through the workspace `AGENTS.md`, not through fixed paths.
 
@@ -24,7 +25,7 @@ agents:                        # optional path overrides
 protected:                     # optional; globs (workspace- or repo-relative) agents may not edit in any repo
   - "**/migrations/**"
 repos:                         # required; at least one
-  - name: example-api          # required; folder under repos/
+  - name: example-api          # required; folder under repos/ (letters, digits, . _ - only)
     url: https://github.com/example/example-api.git   # required; HTTPS preferred
     branch: main               # required; default branch
     owns: [billing, public-api]  # optional; areas this repo owns, used by triage to route tickets
@@ -59,3 +60,7 @@ Status labels are exclusive: a ticket carries at most one at a time.
 ## Setting up a new product
 
 Copy [`templates/workspace-skeleton/`](../templates/workspace-skeleton/) into a new repo, or run the `setup-matt-pocock-skills` skill in it, then fill in `repos.yaml`. Build the tree with `bin/bootstrap.sh <workspace-url>`.
+
+## Guardrail files
+
+During agent runs started by `bin/factory-run`, agents may not edit the files that configure their own guardrails: the workspace's `repos.yaml`, `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `docs/agents/**`, or anything in the factory. Humans change those through normal PRs.

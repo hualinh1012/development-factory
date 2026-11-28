@@ -122,8 +122,8 @@ def merge3(ours, base, theirs):
             paths.append(p)
         r = subprocess.run(["git", "merge-file", "-p", "-L", "factory", "-L", "base", "-L", "upstream", *paths],
                            capture_output=True)
-        if r.returncode < 0 or r.returncode > 127:
-            sys.exit("git merge-file failed")
+        if r.returncode < 0 or r.returncode > 127:  # binary or unmergeable: keep ours
+            return None, False
         return r.stdout, r.returncode == 0
 
 
@@ -141,6 +141,8 @@ def file_status(b, o, t):
         return "ours-only", None  # deleted locally; keep it deleted
     if o == b:
         return "upstream-only", t
+    if b"\0" in (b or b"") + o + t:
+        return "conflict", None  # binary file changed on both sides: keep ours, report
     merged, clean = merge3(o, b, t)
     return ("merged-clean" if clean else "conflict"), merged
 

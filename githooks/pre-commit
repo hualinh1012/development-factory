@@ -9,4 +9,4 @@ TOP="$(git rev-parse --show-toplevel)"
 
 while IFS= read -r -d '' f; do
   "$FACTORY/guards/check-protected-path" "$TOP/$f" || exit 1
-done < <(git diff --cached --name-only -z --diff-filter=ACMRD)
+done < <(git diff --cached --name-only -z --no-renames --diff-filter=ACMRD)

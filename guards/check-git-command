@@ -1,143 +1,244 @@
 #!/usr/bin/env python3
 """check-git-command "<command line>": exit 0 allow, 2 deny (reason on stderr).
 
-Agent-neutral. Uses the current directory's git repo to resolve the default branch.
+Agent-neutral and deliberately fail-closed. It looks through wrappers (env, command, time,
+nice, xargs, ...), `bash -c` strings, subshells and command substitutions, tracks `cd` and
+`git -C`, expands short-flag clusters and git's abbreviated long options.
 """
 import os
+import re
 import shlex
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from common import ALLOW, deny  # noqa: E402
+from common import ALLOW, _git, default_branches, deny  # noqa: E402
 
-SEPARATORS = {"&&", "||", ";", "|", "&", "\n"}
-
-
-def git_out(*args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-
-def default_branch():
-    ref = git_out("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    return ref.split("/", 1)[1] if ref.startswith("origin/") else "main"
+WRAPPERS = {"env", "command", "builtin", "time", "nice", "nohup", "exec", "xargs", "sudo", "doas",
+            "then", "do", "else", "elif", "if", "while", "until", "!", "timeout", "stdbuf"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+MAX_DEPTH = 4
 
 
-def segments(cmdline):
-    lex = shlex.shlex(cmdline, posix=True, punctuation_chars=";&|")
+def is_prefix_of(opt, full, min_len):
+    """git accepts unambiguous prefixes of long options (`--no-verif` == `--no-verify`)."""
+    name = opt.split("=", 1)[0]
+    return len(name) >= min_len and full.startswith(name)
+
+
+def short_cluster(arg):
+    return set(arg[1:]) if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 else set()
+
+
+def split_segments(text):
+    """Yield token lists for each simple command in `text`."""
+    # treat newlines and grouping/substitution syntax as command separators
+    text = text.replace("\n", " ; ")
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
     seg = []
     try:
-        for tok in lex:
-            if tok in SEPARATORS or set(tok) <= set(";&|"):
-                if seg:
-                    yield seg
-                seg = []
-            else:
-                seg.append(tok)
-    except ValueError:  # unbalanced quotes: fall back to plain split
-        yield cmdline.split()
-        return
+        tokens = list(lex)
+    except ValueError:
+        tokens = text.split()
+    for tok in tokens:
+        if tok and set(tok) <= set(";&|()"):
+            if seg:
+                yield seg
+            seg = []
+        elif tok in ("{", "}"):
+            if seg:
+                yield seg
+            seg = []
+        else:
+            seg.append(tok)
     if seg:
         yield seg
 
 
-def git_subcommand(argv):
-    """Return (subcommand, args) for a git invocation, skipping global options."""
-    i = 1
-    while i < len(argv) and argv[i].startswith("-"):
-        i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
-    return (argv[i], argv[i + 1:]) if i < len(argv) else (None, [])
+def unwrap(argv):
+    """Drop env assignments and wrapper commands (and their options) in front of a command."""
+    changed = True
+    while argv and changed:
+        changed = False
+        while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+            argv, changed = argv[1:], True
+        if argv and os.path.basename(argv[0]) in WRAPPERS:
+            w = os.path.basename(argv[0])
+            argv, changed = argv[1:], True
+            while argv and argv[0].startswith("-"):
+                takes = (w == "nice" and argv[0] == "-n") or (w == "env" and argv[0] in ("-u", "-C")) or \
+                        (w in ("timeout", "xargs") and argv[0] in ("-s", "-k", "-n", "-I", "-P", "-L"))
+                argv = argv[2:] if takes else argv[1:]
+            if w == "timeout" and argv and re.match(r"^\d", argv[0]):
+                argv = argv[1:]
+    return argv
 
 
-def check_push(args, default):
-    flags = [a for a in args if a.startswith("-")]
-    pos = [a for a in args if not a.startswith("-") and a not in ("-u",)]
-    for f in flags:
-        if f in ("-f", "--force", "--force-with-lease", "--force-if-includes") or f.startswith("--force"):
-            deny("force push is not allowed")
-        if f == "--no-verify":
-            deny("skipping git hooks (--no-verify) is not allowed")
-        if f in ("--mirror", "--all", "--delete", "-d"):
-            deny(f"git push {f} is not allowed")
-    refspecs = pos[1:]
-    for spec in refspecs:
-        if spec.startswith("+"):
-            deny("force push (+refspec) is not allowed")
-        dst = spec.split(":", 1)[1] if ":" in spec else spec
-        dst = dst.replace("refs/heads/", "", 1)
-        if dst in (default, f"refs/heads/{default}"):
-            deny(f"pushing to the default branch '{default}' is not allowed; open a PR")
-        if dst == "HEAD" and git_out("branch", "--show-current") == default:
-            deny(f"pushing to the default branch '{default}' is not allowed; open a PR")
-    if not refspecs and git_out("branch", "--show-current") == default:
-        deny(f"pushing from the default branch '{default}' is not allowed; use a feature branch")
+class Checker:
+    def __init__(self):
+        self.cwd = os.getcwd()
 
+    def analyze(self, text, depth=0):
+        if depth > MAX_DEPTH:
+            deny("command nesting too deep to check")
+        # command substitutions and backticks inside quotes still execute: analyze their contents
+        for inner in re.findall(r"\$\((.*?)\)|`([^`]*)`", text, flags=re.S):
+            body = inner[0] or inner[1]
+            if body.strip():
+                self.analyze(body, depth + 1)
+        for seg in split_segments(text):
+            self.segment(seg, depth)
 
-def commit_flags(args):
-    """Flags of a git commit, skipping the values of -m/-F/-C/-c and --message etc."""
-    takes_value = {"-m", "-F", "-C", "-c", "--message", "--file", "--author", "--date", "--reuse-message"}
-    skip = False
-    for a in args:
-        if skip:
-            skip = False
-            continue
-        if a in takes_value:
-            skip = True
-            continue
-        if a.startswith("-"):
-            yield a
+    def segment(self, argv, depth):
+        argv = unwrap(argv)
+        if not argv:
+            return
+        prog = os.path.basename(argv[0])
+        if prog == "cd":
+            target = argv[1] if len(argv) > 1 else os.path.expanduser("~")
+            self.cwd = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
+            return
+        if prog in SHELLS:
+            for i, a in enumerate(argv[1:], 1):
+                if a.startswith("-") and "c" in a.lstrip("-") and i + 1 < len(argv):
+                    self.analyze(argv[i + 1], depth + 1)
+                    return
+            return
+        if prog == "gh":
+            self.check_gh(argv[1:])
+            return
+        if prog == "git":
+            self.check_git(argv[1:])
 
-
-def skips_hooks(flag):
-    if flag == "--no-verify":
-        return True
-    if flag.startswith("-") and not flag.startswith("--"):
-        cluster = flag[1:]
-        # in a cluster like -anm, letters after a value-taking letter are its value
-        for ch in cluster:
-            if ch == "n":
-                return True
-            if ch in "mFCc":
-                return False
-    return False
-
-
-def check(argv, default):
-    prog = os.path.basename(argv[0])
-    if prog == "gh":
-        if argv[1:3] == ["pr", "merge"]:
+    # ---- gh
+    def check_gh(self, args):
+        words = [a for a in args if not a.startswith("-")]
+        if "pr" in words and "merge" in words[words.index("pr"):]:
             deny("merging PRs is a human checkpoint (gh pr merge is not allowed)")
-        return
-    if prog != "git":
-        return
-    sub, args = git_subcommand(argv)
-    if sub == "push":
-        check_push(args, default)
-    elif sub == "commit":
-        if any(skips_hooks(a) for a in commit_flags(args)):
-            deny("skipping git hooks (--no-verify / -n) is not allowed")
-    elif sub == "reset" and "--hard" in args:
-        deny("git reset --hard is not allowed")
-    elif sub == "clean" and any(a.startswith("-") and "f" in a.lstrip("-") for a in args):
-        deny("git clean -f is not allowed")
-    elif sub == "branch" and ("-D" in args or "--delete" in args and "--force" in args):
-        deny("force-deleting branches is not allowed")
-    elif sub in ("checkout", "restore") and ("." in args):
-        deny(f"git {sub} . discards work and is not allowed")
+        if "api" in words and any(re.search(r"/pulls/\d+/merge\b", a) for a in args):
+            deny("merging PRs through the API is not allowed")
+
+    # ---- git
+    def check_git(self, args):
+        repo = self.cwd
+        i = 0
+        while i < len(args) and args[i].startswith("-"):
+            opt = args[i]
+            if opt in GIT_GLOBAL_WITH_VALUE and i + 1 < len(args):
+                val = args[i + 1]
+                if opt == "-C":
+                    repo = os.path.normpath(os.path.join(repo, os.path.expanduser(val)))
+                if opt in ("-c", "--config-env"):
+                    self.check_config_key(val.split("=", 1)[0])
+                i += 2
+            else:
+                if opt.startswith("-c") and len(opt) > 2:
+                    self.check_config_key(opt[2:].split("=", 1)[0])
+                i += 1
+        if i >= len(args):
+            return
+        sub, rest = args[i], args[i + 1:]
+        handler = getattr(self, "git_" + sub.replace("-", "_"), None)
+        if handler:
+            handler(rest, repo)
+
+    def check_config_key(self, key):
+        k = key.lower()
+        if k == "core.hookspath":
+            deny("changing core.hooksPath would disable the factory git hooks")
+        if k.startswith("alias."):
+            deny("git aliases are not allowed in factory runs")
+
+    def git_config(self, rest, repo):
+        for a in rest:
+            if not a.startswith("-"):
+                self.check_config_key(a)
+                return
+
+    def git_commit(self, rest, repo):
+        skip = False
+        for a in rest:
+            if skip:
+                skip = False
+                continue
+            if a in ("-m", "-F", "-C", "-c", "--message", "--file", "--author", "--date", "--reuse-message"):
+                skip = True
+                continue
+            if a.startswith("--") and is_prefix_of(a, "--no-verify", 6):
+                deny("skipping git hooks (--no-verify) is not allowed")
+            if a.startswith("-") and not a.startswith("--"):
+                for ch in a[1:]:
+                    if ch == "n":
+                        deny("skipping git hooks (-n) is not allowed")
+                    if ch in "mFCc":
+                        break
+
+    def git_push(self, rest, repo):
+        flags = [a for a in rest if a.startswith("-")]
+        pos = [a for a in rest if not a.startswith("-")]
+        for f in flags:
+            if f.startswith("--"):
+                if is_prefix_of(f, "--no-verify", 6):
+                    deny("skipping git hooks (--no-verify) is not allowed")
+                if f.split("=", 1)[0].startswith("--fo"):
+                    deny("force push is not allowed")
+                for full in ("--mirror", "--delete", "--prune"):
+                    if is_prefix_of(f, full, 5):
+                        deny(f"git push {full} is not allowed")
+            else:
+                c = short_cluster(f)
+                if "f" in c:
+                    deny("force push is not allowed")
+                if "d" in c:
+                    deny("deleting remote branches is not allowed")
+        remote = pos[0] if pos else "origin"
+        defaults = default_branches(repo, remote)
+        current = _git(repo, "branch", "--show-current")
+        refspecs = pos[1:]
+        for spec in refspecs:
+            if spec.startswith("+"):
+                deny("force push (+refspec) is not allowed")
+            if spec.startswith(":"):
+                deny("deleting remote branches is not allowed")
+            src, _, dst = spec.partition(":")
+            dst = (dst or src).replace("refs/heads/", "", 1)
+            if dst in ("HEAD", "@"):
+                dst = current
+            if dst in defaults:
+                deny(f"pushing to the default branch '{dst}' is not allowed; open a PR")
+        if not refspecs and (current in defaults or not current):
+            deny(f"pushing from the default branch '{current or 'detached HEAD'}' is not allowed; use a feature branch")
+
+    def git_reset(self, rest, repo):
+        if any(a.startswith("--") and is_prefix_of(a, "--hard", 4) for a in rest):
+            deny("git reset --hard is not allowed")
+
+    def git_clean(self, rest, repo):
+        if any("f" in short_cluster(a) or (a.startswith("--") and is_prefix_of(a, "--force", 4)) for a in rest):
+            deny("git clean -f is not allowed")
+
+    def git_branch(self, rest, repo):
+        c = set().union(*(short_cluster(a) for a in rest)) if rest else set()
+        longs = [a for a in rest if a.startswith("--")]
+        deleting = "D" in c or ("d" in c and ("f" in c or any(is_prefix_of(a, "--force", 4) for a in longs))) \
+            or (any(is_prefix_of(a, "--delete", 4) for a in longs) and any(is_prefix_of(a, "--force", 4) for a in longs))
+        if deleting:
+            deny("force-deleting branches is not allowed")
+
+    def git_checkout(self, rest, repo):
+        if "." in rest:
+            deny("git checkout . discards work and is not allowed")
+
+    def git_restore(self, rest, repo):
+        if "." in rest:
+            deny("git restore . discards work and is not allowed")
 
 
 def main():
     if len(sys.argv) < 2:
         return ALLOW
-    default = default_branch()
-    for argv in segments(sys.argv[1]):
-        # drop leading env assignments like FOO=1 git push
-        while argv and "=" in argv[0] and not argv[0].startswith("-"):
-            argv = argv[1:]
-        if argv:
-            check(argv, default)
+    Checker().analyze(sys.argv[1])
     return ALLOW
 
 

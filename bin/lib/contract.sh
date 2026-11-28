@@ -41,6 +41,14 @@ validate_workspace() {
       [[ -n "$(yq ".repos[$i].$field // \"\"" "$ws/repos.yaml")" ]] || problems+=("invalid: repos[$i] missing $field")
     done
   done
+  local rn
+  while IFS= read -r rn; do
+    [[ -z "$rn" || "$rn" == null ]] && continue
+    [[ "$rn" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || problems+=("invalid: repo name $rn (letters, digits, . _ - only)")
+  done < <(yq '.repos[].name' "$ws/repos.yaml")
+  if git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$ws" check-ignore -q "repos/__factory_probe__"; then
+    problems+=("invalid: repos/ is not gitignored (add /repos/* to .gitignore, keeping README.md, AGENTS.md, CLAUDE.md)")
+  fi
   local dup
   while IFS= read -r dup; do
     [[ -n "$dup" ]] && problems+=("invalid: duplicate repo name $dup")

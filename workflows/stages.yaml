@@ -26,9 +26,9 @@ stages:
     edit: true
     timeout_min: 60
     repo_commands: true
-    commands: ["git status", "git diff", "git log", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr comment", "gh issue view", "gh issue comment", "gh issue edit", "gh api"]
+    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "gh pr checkout", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr comment", "gh issue view", "gh issue comment", "gh issue edit", "gh api"]
   sweep:
     cwd: workspace
     edit: false
     timeout_min: 60
-    commands: ["gh issue list", "gh issue view", "gh issue edit", "gh issue comment", "gh pr list", "gh pr view", "gh pr close", "gh pr comment"]
+    commands: ["gh issue list", "gh issue view", "gh issue create", "gh issue edit", "gh issue comment", "gh pr list", "gh pr view", "gh pr close", "gh pr comment"]
