@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""default-branch [--remote <name|url>] [<repo dir>]: print the branch(es) treated as default, one per line."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from common import default_branches  # noqa: E402
+
+args = sys.argv[1:]
+remote = "origin"
+if args[:1] == ["--remote"]:
+    remote, args = args[1], args[2:]
+for b in sorted(default_branches(args[0] if args else ".", remote)):
+    print(b)

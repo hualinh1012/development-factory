@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""check-protected-path <path>: exit 0 allow, 2 deny when the path matches a protected glob
+of the nearest workspace repos.yaml (global `protected` + the owning repo's `protected`)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from common import ALLOW, as_list, deny, find_repos_yaml, glob_match, yaml_json  # noqa: E402
+
+FACTORY = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# Files that configure the guardrails themselves; agents may not edit them during factory runs.
+GUARDRAIL_FILES = ["repos.yaml", "AGENTS.md", "CLAUDE.md", "docs/agents/**", ".gitignore"]
+
+
+def main():
+    if len(sys.argv) < 2 or not sys.argv[1]:
+        return ALLOW
+    path = os.path.realpath(os.path.abspath(sys.argv[1]))
+    in_run = os.environ.get("FACTORY_RUN") == "1"
+    if in_run and (path == FACTORY or path.startswith(FACTORY + os.sep)):
+        deny(f"'{path}' is part of the factory; agents may not edit it during a factory run")
+    ry = find_repos_yaml(os.path.dirname(path))
+    if not ry:
+        return ALLOW
+    ws = os.path.dirname(os.path.realpath(ry))
+    cfg = yaml_json(ry)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"{ry} is not a mapping")
+    globs = as_list(cfg.get("protected"))
+    rel = os.path.relpath(path, ws)
+    parts = rel.split(os.sep)
+    if in_run and parts[0] != "repos" and glob_match("/".join(parts), GUARDRAIL_FILES):
+        deny(f"'{rel}' configures the factory guardrails; agents may not edit it during a factory run")
+    if len(parts) > 2 and parts[0] == "repos":
+        name = parts[1]
+        rel = "/".join(parts[2:])
+        for repo in cfg.get("repos") or []:
+            if repo.get("name") == name:
+                globs += as_list(repo.get("protected"))
+    hit = glob_match(rel, globs)
+    if hit:
+        deny(f"'{rel}' is protected by '{hit}' in {ry}; a human must make this change")
+    return ALLOW
+
+
+if __name__ == "__main__":
+    sys.exit(main())

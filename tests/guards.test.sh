@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Tests for guards/: check-git-command, check-protected-path, scan-secrets.
+
+G="$FACTORY_ROOT/guards"
+
+# repo with origin whose HEAD -> main; cd into it.
+_repo_with_origin() {
+  local t; t="$(mktmp)"
+  make_repo "$t/r"
+  make_bare_from "$t/r" "$t/r.git"
+  cd "$t/r"
+}
+
+_git_cmd() { "$G/check-git-command" "$1"; }
+
+test_push_feature_allowed() { _repo_with_origin; assert_exit 0 _git_cmd "git push -u origin feat/x"; }
+test_push_main_denied() { _repo_with_origin; assert_exit 2 _git_cmd "git push origin main"; }
+test_push_head_colon_main_denied() { _repo_with_origin; assert_exit 2 _git_cmd "git push origin HEAD:main"; }
+test_push_refs_heads_main_denied() { _repo_with_origin; assert_exit 2 _git_cmd "git push origin x:refs/heads/main"; }
+
+test_bare_push_on_main_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "git push"
+  assert_exit 2 _git_cmd "git push origin"
+  git switch -q -c feat
+  assert_exit 0 _git_cmd "git push"
+}
+
+test_force_push_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "git push --force-with-lease origin feat"
+  assert_exit 2 _git_cmd "git push -f origin feat"
+  assert_exit 2 _git_cmd "git push origin +feat"
+}
+
+test_gh_pr_merge_denied() { _repo_with_origin; assert_exit 2 _git_cmd "gh pr merge 12 --squash"; }
+test_chained_command_denied() { _repo_with_origin; assert_exit 2 _git_cmd "git add . && git push origin main"; }
+test_no_verify_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "git commit -n -m x"
+  assert_exit 2 _git_cmd "git commit --no-verify -m x"
+  assert_exit 2 _git_cmd "git push --no-verify origin feat"
+}
+test_destructive_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "git reset --hard HEAD~1"
+  assert_exit 2 _git_cmd "git clean -fdx"
+  assert_exit 2 _git_cmd "git branch -D main"
+  assert_exit 2 _git_cmd "git checkout -- ."
+  assert_exit 2 _git_cmd "git restore ."
+}
+test_non_git_allowed() { _repo_with_origin; assert_exit 0 _git_cmd "ls -la"; }
+test_commit_message_mentioning_push_allowed() {
+  _repo_with_origin
+  assert_exit 0 _git_cmd "git commit -m 'never git push origin main'"
+}
+test_deny_reason_on_stderr() {
+  _repo_with_origin
+  local err; err="$(_git_cmd "git push origin main" 2>&1 >/dev/null || true)"
+  assert_contains "$err" "main"
+}
+
+# ---- protected paths
+_ws_with_protection() {
+  WS="$(mktmp)/ws"
+  make_workspace "$WS" '[{"name":"api","url":"file:///x/api.git","branch":"main","protected":["internal/wallet/**"]},{"name":"web","url":"file:///x/web.git","branch":"main"}]'
+  yq -i '.protected = ["**/migrations/**"]' "$WS/repos.yaml"
+  mkdir -p "$WS/repos/api/db/migrations" "$WS/repos/api/internal/wallet" "$WS/repos/web/internal/wallet"
+}
+
+test_protected_global_glob() { _ws_with_protection; assert_exit 2 "$G/check-protected-path" "$WS/repos/api/db/migrations/001.sql"; }
+test_protected_global_glob_top_level() { _ws_with_protection; mkdir -p "$WS/repos/web/migrations"; assert_exit 2 "$G/check-protected-path" "$WS/repos/web/migrations/1.sql"; }
+test_protected_repo_glob() {
+  _ws_with_protection
+  assert_exit 2 "$G/check-protected-path" "$WS/repos/api/internal/wallet/x.go"
+  assert_exit 0 "$G/check-protected-path" "$WS/repos/web/internal/wallet/x.go"
+}
+test_unprotected_allowed() { _ws_with_protection; assert_exit 0 "$G/check-protected-path" "$WS/repos/api/internal/table/x.go"; }
+test_relative_path_resolved() { _ws_with_protection; cd "$WS/repos/api"; assert_exit 2 "$G/check-protected-path" "internal/wallet/new.go"; }
+test_path_outside_product_allowed() { local t; t="$(mktmp)"; assert_exit 0 "$G/check-protected-path" "$t/somewhere/file.txt"; }
+
+# ---- secrets
+_staged_repo() { local t; t="$(mktmp)"; make_repo "$t/r"; cd "$t/r"; }
+
+test_secret_aws_key_blocked() {
+  _staged_repo
+  local key="AKIA$(printf 'ABCDEFGHIJKLMNOP')"
+  echo "aws_key=$key" > creds.txt; git add creds.txt
+  local err; err="$("$G/scan-secrets" --staged 2>&1 >/dev/null)" && _fail "expected deny"
+  assert_exit 2 "$G/scan-secrets" --staged
+  assert_not_contains "$err" "$key"
+  assert_contains "$err" "creds.txt"
+}
+test_secret_private_key_blocked() {
+  _staged_repo
+  printf -- '-----BEGIN RSA PRIVATE KEY-----\nabc\n' > id_rsa; git add id_rsa
+  assert_exit 2 "$G/scan-secrets" --staged
+}
+test_secret_clean_allowed() { _staged_repo; echo hello > a.txt; git add a.txt; assert_exit 0 "$G/scan-secrets" --staged; }
+test_secret_file_mode() { local t; t="$(mktmp)"; echo "token = 'abcdefghijklmnopqrstuvwxyz'" > "$t/c.env"; assert_exit 2 "$G/scan-secrets" "$t/c.env"; }

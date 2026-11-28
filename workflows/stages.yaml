@@ -1,0 +1,34 @@
+# Machine-readable stage definitions. Read by bin/factory-run and the agent adapters.
+#   cwd: workspace | repo     where the run starts
+#   edit: may the run edit files
+#   commands: command prefixes the run may execute (adapters translate to their agent's allowlist)
+#   repo_commands: also allow the target repo's `commands` from repos.yaml (e.g. its test command)
+stages:
+  triage:
+    cwd: workspace
+    edit: false
+    timeout_min: 60
+    commands: ["gh issue view", "gh issue list", "gh issue edit", "gh issue comment", "gh issue create", "gh label list", "gh api", "git log", "git show"]
+  implement:
+    cwd: repo
+    edit: true
+    timeout_min: 60
+    repo_commands: true
+    commands: ["git status", "git diff", "git log", "git add", "git commit", "git switch -c", "git push -u origin", "gh pr create", "gh pr view", "gh issue view", "gh issue comment", "gh issue edit"]
+  review:
+    cwd: repo
+    edit: false
+    timeout_min: 60
+    repo_commands: true
+    commands: ["git diff", "git log", "gh pr view", "gh pr diff", "gh pr review", "gh pr comment", "gh issue view", "gh issue edit"]
+  feedback:
+    cwd: repo
+    edit: true
+    timeout_min: 60
+    repo_commands: true
+    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "gh pr checkout", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr comment", "gh issue view", "gh issue comment", "gh issue edit", "gh api"]
+  sweep:
+    cwd: workspace
+    edit: false
+    timeout_min: 60
+    commands: ["gh issue list", "gh issue view", "gh issue create", "gh issue edit", "gh issue comment", "gh pr list", "gh pr view", "gh pr close", "gh pr comment"]

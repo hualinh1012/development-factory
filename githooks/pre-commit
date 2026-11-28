@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Factory pre-commit: blocks likely secrets and edits to protected paths.
+# Installed via `git config core.hooksPath <factory>/githooks` (bootstrap.sh does this).
+set -euo pipefail
+FACTORY="$(cd "$(dirname "$0")/.." && pwd)"
+TOP="$(git rev-parse --show-toplevel)"
+
+"$FACTORY/guards/scan-secrets" --staged || exit 1
+
+while IFS= read -r -d '' f; do
+  "$FACTORY/guards/check-protected-path" "$TOP/$f" || exit 1
+done < <(git diff --cached --name-only -z --no-renames --diff-filter=ACMRD)

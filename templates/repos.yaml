@@ -1,0 +1,13 @@
+contract_version: 1
+factory_version: v0.1.0
+product: example
+protected:
+  - "**/migrations/**"
+repos:
+  - name: example-api
+    url: https://github.com/example/example-api.git
+    branch: main
+    owns: [api]
+    protected: []
+    commands:
+      test: "make test"
