@@ -163,7 +163,7 @@ test_ops_render_workflows() {
 test_contract_check_works_when_sourced_from_zsh() {
   command -v zsh >/dev/null || return 0
   _ws
-  sed -i '' '/`merging`/d' "$WS/docs/agents/triage-labels.md"
+  sed_i '/`merging`/d' "$WS/docs/agents/triage-labels.md"
   local out; out="$(cd "$FACTORY_ROOT" && zsh -c "source bin/lib/contract.sh; validate_workspace '$WS'")" || true
   assert_contains "$out" "does not map status merging"
 }
