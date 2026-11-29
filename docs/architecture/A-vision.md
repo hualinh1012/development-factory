@@ -117,11 +117,12 @@ From here on, "L1"–"L10" always means a pipeline step.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0. Scaffold | Factory repo, workspace contract, guardrails, launcher, skills, first product onboarded | Built on branch `phase0-scaffold`, not merged |
-| 1. Pull pipeline core | Tracker adapter, claim protocol, step definitions for L1–L10, both run modes, supervisor, factory dashboard | Built on branch `phase1-build`, not merged; conformance reviews [before](../phases/phase-1/conformance-review-before-build.md) and [after](../phases/phase-1/conformance-review-after-build.md) the build, and the [build log](../phases/phase-1/build.md) |
-| 2. Front of the pipeline | L1, L2, L3 live on one product | Not started |
-| 3. Build loop | L4, L5, L6 live, with a person merging | Not started |
-| 4. Ship loop | L8, L7, L9, L10 under per-product policy | Not started |
+| 0. Scaffold | Factory repo, workspace contract, guardrails, launcher, skills, first product onboarded | Merged |
+| 1. Pull pipeline core | Tracker adapter, claim protocol, step definitions for L1–L10, both run modes, supervisor, factory dashboard | Merged and tagged `v0.1.0`; conformance reviews [before](../phases/phase-1/conformance-review-before-build.md) and [after](../phases/phase-1/conformance-review-after-build.md) the build, and the [build log](../phases/phase-1/build.md) |
+| 1b. Optimize | What the first live rounds on a product showed | In progress: the [rounds' retro](../phases/phase-1-optimize/retro-first-rounds.md) and the [log](../phases/phase-1-optimize/log.md) |
+| 2. Front of the pipeline | L1, L2, L3 live on one product | Tried in chat mode, not yet run regularly |
+| 3. Build loop | L4, L5, L6 live, with a person merging | Tried in chat mode, not yet run regularly |
+| 4. Ship loop | L8, L7, L9, L10 under per-product policy | Tried up to the L10 hand-over, with a person merging; no deploy verified |
 | 5. Widen | More products, larger sizes, more autonomy where metrics allow | Not started |
 
 ## 10. Decisions
