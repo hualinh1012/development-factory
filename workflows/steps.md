@@ -22,7 +22,7 @@ Every step may also hand on to `needs-human`. L7 runs after L8, on what shipped.
 | Command | Does |
 |---|---|
 | `bin/factory-step <step> <product> [--agent claude]` | One pass: claim one ticket (L10: the whole batch), run it, hand on, report |
-| `bin/factory-step claim\|complete\|release …` | The same pass split in three, for the local conductor's sub-agents |
+| `bin/factory-step claim\|complete\|release …` | The same pass split in three, for a run a person does by hand |
 | `bin/factory-supervise <product>` | Stale claims, labels left in transition, blocked tickets, answered questions, person-merged PRs, review cap |
 | `bin/factory-up [--steps L1-L6]` | Local mode from a terminal: supervisor plus steps in a loop |
 | `factory` skill | Local mode from a chat: the conductor |

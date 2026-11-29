@@ -13,7 +13,7 @@ Where the factory runs, which technologies it uses, and how it stays secure and 
 | Version control | git ≥ 2.30, one repo per layer (no submodules) | Each layer evolves and is reviewed on its own |
 | Ticket tracker | Per product, through a tracker adapter. First: GitHub Issues via `gh` | Product choice; adapters keep the factory generic |
 | Git host | GitHub first (`gh`) | Matches the first product |
-| Coding agents | Any CLI agent through an adapter. Now: Claude Code, Codex. Later: Grok, Gemini, … In local mode, the chat agent's own sub-agents | No lock-in to one model vendor |
+| Coding agents | Any CLI agent through an adapter. Now: Claude Code, Codex. Later: Grok, Gemini, … | No lock-in to one model vendor |
 | Skills | Agent Skills format, kept in `skills/<group>/<name>/` by origin and exposed one level deep as links in `.agents/skills/` (read by Codex and others; Claude Code through a `.claude/skills` link) | One skill set for every agent; agents discover skills only one folder deep |
 | Secret scanning | `gitleaks` when installed, else built-in patterns | Works with no extra install |
 | Ticket state | Plain labels in any tracker ([BR-15](B-business-architecture.md#5-business-rules)) | No tracker customisation: no workflows, status fields or plug-ins |
@@ -57,11 +57,11 @@ flowchart LR
 - **Secrets live in the ops repo:** the GitHub App key, model API keys, dashboard report tokens and deploy triggers. Products never hold factory secrets.
 - **Other platforms.** The worker is a plain CLI (`factory-step <step> <product>`), so any CI or job runner can host the ops repo's schedule: GitLab CI, Buildkite, a Kubernetes CronJob, a VM with cron, or a hosted agent runner (Claude routines, E2B, Daytona). A platform needs a template that provides schedules, secrets and a per-step concurrency limit; GitHub Actions is the first.
 
-### 2.2 Local mode: chat or CLI with sub-agents
+### 2.2 Local mode: chat or CLI
 
-- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going"). The session claims tickets, dispatches **one sub-agent per ticket** with that step's skill and context, and reports results. Sub-agents run in parallel up to the session's limit. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
+- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going"). The session starts **one agent session per ticket** with `factory-step`, the same launcher the CLI and automation use, and reports results. Runs go in parallel, each in its own worktree. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
 - **CLI.** `bin/factory-up [--product P] [--steps L1-L6] [--interval 5m]` runs the same loop without a chat, starting each run as a headless agent through `factory-run`. It's for a machine that should keep a product moving without CI.
-- **Same safety.** Local runs use the same claims, guards, git hooks and per-step allowlists, and log to the same run-record format (`mode: local`).
+- **Same safety.** The launcher enforces a step's limits, so chat runs go through it and never through a sub-agent of the chat, which would hold the chat's permissions. Local runs use the same claims, guards, git hooks and per-step allowlists, and log to the same run-record format (`mode: local`).
 
 ### 2.3 Later: an orchestrator
 

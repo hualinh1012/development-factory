@@ -96,6 +96,25 @@ SH
   assert_contains "$(cat "$T/claude.env")" "FACTORY_EDIT=true"
 }
 
+test_run_started_from_a_chat_does_not_inherit_the_session() {
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$T/claude.argv"
+env > "$T/claude.env"
+SH
+  CLAUDECODE=1 CLAUDE_CODE_MESSAGING_TOKEN=tok CLAUDE_CODE_SESSION_ID=s CLAUDE_CODE_OAUTH_TOKEN=keep "$FR" --agent claude --step L2 --ticket 7 hold
+  local e; e="$(cat "$T/claude.env")"
+  assert_not_contains "$e" "CLAUDECODE="; assert_not_contains "$e" "MESSAGING_TOKEN"; assert_not_contains "$e" "CLAUDE_CODE_SESSION_ID"
+  assert_contains "$e" "CLAUDE_CODE_OAUTH_TOKEN=keep"
+  assert_contains "$(_argv claude)" "dontAsk"
+}
+
+test_conductor_never_runs_steps_in_the_chat() {
+  local s; s="$(cat "$FACTORY_ROOT/skills/factory/factory/SKILL.md")"
+  assert_contains "$s" "Never do a step with a sub-agent of this chat"
+}
+
 test_repo_commands_added() {
   _setup
   "$FR" --agent claude --step L4 --ticket 7 hold/api

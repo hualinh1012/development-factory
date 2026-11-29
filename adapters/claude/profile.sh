@@ -4,6 +4,12 @@
 # and expects agent_bin, agent_install_hint and agent_build_args (fills AGENT_ARGS[]).
 
 agent_bin() { echo claude; }
+# a run started from inside a Claude Code chat is its own session: it must not inherit the chat's
+agent_unset_env() {
+  echo "CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_HOST_SESSION_ID
+    CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_TERMINAL_MCP_TOOLS CLAUDE_CODE_CHILD_NOTES_DIR
+    CLAUDE_CODE_SIMPLE CLAUDE_CODE_SESSION_ATTENDED"
+}
 agent_install_hint() { echo "curl -fsSL https://claude.ai/install.sh | bash"; }
 
 agent_build_args() {

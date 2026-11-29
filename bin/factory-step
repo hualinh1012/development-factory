@@ -4,12 +4,12 @@
   factory-step <step> <product> [--agent <a>] [--ticket <id>] [--mode local|automation]
       One pass: claim one ticket in the step's input status (all of them for L10), run it, hand on.
   factory-step claim <step> <product> [--ticket <id>]
-      Local conductor: claim one ticket and prepare its run (folder, result folder, skill, model).
-      Prints the run info; a sub-agent then does the step and writes result.json there.
+      By hand: claim one ticket and prepare its run (folder, result folder, skill, model).
+      Prints the run info; whoever does the step writes result.json there.
   factory-step complete <product> --run <id>
-      Local conductor: validate the sub-agent's result.json, set the label, report.
+      By hand: validate that result.json, set the label, report.
   factory-step release <product> --run <id> --reason <text>
-      Local conductor: give a claimed ticket back (counts as a failed attempt).
+      By hand: give a claimed ticket back (counts as a failed attempt).
 
 Exit codes: 0 done (including nothing to do), 3 claim lost, 1 error.
 """

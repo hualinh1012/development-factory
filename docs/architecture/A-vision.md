@@ -48,7 +48,7 @@ flowchart LR
 3. **Claim before work.** A worker moves a ticket to its step's working status before it starts, so no two workers do the same ticket, and a crashed run is visible and recoverable.
 4. **Loops go through the front door.** Anything a step discovers becomes a new ticket that starts at L1. Nothing skips triage.
 5. **Autonomous by default, human by policy.** Each product has a policy, set by the factory maintainer, that says which steps a person must do or approve. Merge (L8) and deploy (L10) default to a person. Steps that need judgement hand over to a person through a status, and never wait inside a run.
-6. **Two ways to run, one process.** The same steps, statuses and claims work in automation mode (CI or any platform, scaled out) and in local mode (a chat or CLI session driving sub-agents). Both can run against the same product at once.
+6. **Two ways to run, one process.** The same steps, statuses and claims work in automation mode (CI or any platform, scaled out) and in local mode (a chat or CLI session). Both can run against the same product at once.
 7. **Ticket quality gates everything.** A ticket that isn't ready is sent back, never implemented.
 8. **Every loop is capped.** Review loops, retries and chains of factory-made tickets have limits, and hitting a limit hands the ticket to a person.
 9. **Product facts belong to the product.** The factory is generic. It reads each product's tracker, labels, repos and policies from that product's workspace and never hard-codes them.
@@ -132,7 +132,7 @@ From here on, "L1"–"L10" always means a pipeline step.
 | D2 | What does L3 do? | **Decided:** pickup **includes technical planning and design**, before any implementation. L4 implements the design L3 published |
 | D3 | When does L7 run? | **Decided:** **after merge** (L8), on the change that shipped |
 | D4 | Deploy per ticket or in batches? | **Decided:** **batches by default**. A person may deploy some tickets separately; the process and statuses are the same either way |
-| D5 | Where do workers run? | **Decided:** two modes. **Automation mode** runs fully automated on GitHub Actions or any platform, and scales out. **Local mode** runs from a chat or CLI session that drives sub-agents. See [technology §2](D-technology-architecture.md#2-where-the-factory-runs) |
+| D5 | Where do workers run? | **Decided:** two modes. **Automation mode** runs fully automated on GitHub Actions or any platform, and scales out. **Local mode** runs from a chat or CLI session. See [technology §2](D-technology-architecture.md#2-where-the-factory-runs) |
 | D6 | Rename the layer terms as in §6? | **Decided:** yes |
 | D7 | Does the dashboard have a database? | **Decided:** not in this version. It's a Python app that rebuilds its view from the tickets, and every step report is a ticket comment |
 | D8 | Bot identity | **Decided:** a GitHub App |

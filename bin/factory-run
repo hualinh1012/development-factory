@@ -8,7 +8,7 @@
 # factory guardrails wired in. With --step it runs headless with that step's skill, allowlist
 # and timeout (workflows/steps.yaml); the agent ends by writing result.json in FACTORY_RESULT_DIR.
 # --tier picks the model from adapters/<agent>/models.yaml unless --model is given.
-# --context-only prints the context instead of starting an agent (for local-mode sub-agents).
+# --context-only prints the context instead of starting an agent (for a run a person does by hand).
 # Agents: one folder per agent under adapters/ (claude, codex, ...).
 set -euo pipefail
 
@@ -191,6 +191,7 @@ export FACTORY_RUN=1 FACTORY_ROOT="$FACTORY" FACTORY_EDIT="$STEP_EDIT" FACTORY_S
 [[ -n "$RESULT_DIR" ]] && export FACTORY_RESULT_DIR="$RESULT_DIR"
 # Secrets only the worker may hold never reach the agent (D §3).
 unset FACTORY_SIGNING_KEY FACTORY_DASHBOARD_TOKEN GH_APP_PRIVATE_KEY FACTORY_APP_PRIVATE_KEY
+if declare -F agent_unset_env >/dev/null; then unset $(agent_unset_env); fi
 if [[ "$MODE" == interactive ]]; then
   "$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}"
   exit $?
