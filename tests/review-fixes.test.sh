@@ -190,7 +190,7 @@ test_i9_protected_string_not_split() {
 # I10 allowlists match skills
 test_i10_allowlists() {
   local y="$FACTORY_ROOT/workflows/steps.yaml"
-  assert_contains "$(yq '.steps.L6.commands | join(",")' "$y")" "gh pr checkout"
+  assert_contains "$(yq '.steps.L6.commands | join(",")' "$y")" "git merge"
   assert_contains "$(yq '.steps.L4.commands | join(",")' "$y")" "gh pr create"
   # BR-19: no agent allowlist can change labels or ticket state
   assert_eq "" "$(yq '[.steps[].commands[] | select(test("issue edit|issue close|label|pr merge"))] | join(",")' "$y")"

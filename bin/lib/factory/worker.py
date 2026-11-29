@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 
-from . import config, githost, markers, report
+from . import config, githost, markers, report, workdir
 from .config import TIERS
 from .trackers import load as load_tracker
 from .trackers.base import now_iso
@@ -157,6 +157,11 @@ class Worker:
     def execute(self, ticket, mode=None):
         mode = mode or self.ws.policy.mode(self.step)
         inp = self.sdef["input"][0]
+        if mode == "human" and self.step == "L8":
+            try:
+                return self.hand_on(ticket, self.human_L8(ticket), inp)
+            except Exception as e:  # noqa: BLE001 - an unreadable PR releases the claim
+                return self.fail(ticket, f"{type(e).__name__}: {e}")
         if mode == "human":
             return self.hand_on(ticket, {"outcome": "to-human", "label": self.sdef["on_human"],
                                          "summary": f"The product's policy says a person does {self.step} "
@@ -187,11 +192,33 @@ class Worker:
         info = {"run": self.run, "step": self.step, "product": self.product, "ticket": ticket["id"],
                 "title": ticket.get("title", ""), "repo": repo, "tier": tier, "model": pin,
                 "result_dir": res, "skill": self.sdef["skill"],
-                "folder": self.ws.repo_dir(repo) if repo else self.ws.path,
+                "folder": self.ws.path, "repo_dir": None, "base": None, "pr_branch": None,
                 "input": self.sdef["input"][0], "working": self.sdef["working"][0], "started": time.time()}
+        try:
+            if repo:
+                self._checkout(ticket, info, rd)
+        except Exception:
+            self._cleanup(info)
+            raise
         with open(os.path.join(rd, "claim.json"), "w") as f:
             json.dump(info, f, indent=1)
         return info
+
+    def _checkout(self, ticket, info, rd):
+        """The run's own worktree: the PR's head for L5 and L6, the base branch for the rest. Steps that
+        read a PR also get its reviews, comments and inline threads as pr-review.json."""
+        src = self.ws.repo_dir(info["repo"])
+        base = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
+        url = self.pr_of(ticket) if self.step in ("L5", "L6", "L7") else None
+        pr = githost.pr_info(url) if url and url.startswith("https://") else None
+        if pr:
+            with open(os.path.join(info["result_dir"], "pr-review.json"), "w") as f:
+                json.dump({"pr": url, "head": pr["head"], "reviews": pr["reviews"], "comments": pr["comments"],
+                           "threads": githost.review_threads(url)}, f, indent=1)
+        at_head = pr and self.step in ("L5", "L6")
+        sha = workdir.resolve(src, base, pr["number"] if at_head else None)
+        info.update(base=base, repo_dir=src, pr_branch=pr["branch"] if at_head else None)
+        info["folder"] = workdir.add(src, os.path.join(rd, "tree"), sha)
 
     def run_facts(self, info):
         """What actually ran (C-app §5 "Recorded"): the model name and usage the launcher wrote to
@@ -226,6 +253,8 @@ class Worker:
         except StepError as e:
             return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human", "summary": str(e)},
                                 self.sdef["input"][0])
+        except (workdir.WorkdirError, githost.GitHostError) as e:
+            return self.fail(ticket, str(e))
         if not self.agent:
             return self.fail(ticket, "no agent given for an agent step", info)
         cmd = [os.path.join(config.FACTORY, "bin", "factory-run"), "--agent", self.agent, "--step", self.step,
@@ -430,6 +459,8 @@ class Worker:
 
     def _cleanup(self, info):
         if info and os.environ.get("FACTORY_KEEP_WORK") != "1":
+            if info.get("repo_dir"):
+                workdir.remove(info["repo_dir"], os.path.join(os.path.dirname(info["result_dir"]), "tree"))
             shutil.rmtree(os.path.dirname(info["result_dir"]), ignore_errors=True)
 
     # ------------------------------------------------------------ script steps
@@ -449,6 +480,44 @@ class Worker:
                         "summary": f"Duplicate of #{t['id']} (same title)."}
         return {"label": "triage", "outcome": "handed-on", "summary": "New ticket queued for triage."}
 
+    def pr_route(self, info):
+        """Where an approved PR goes when it isn't ready to merge, or None when it is. Used by L8 in both
+        modes, and by the supervisor for PRs that wait on a person."""
+        if info["state"] == "MERGED":
+            return {"label": "merged", "outcome": "handed-on", "summary": "Already merged."}
+        if info["state"] == "CLOSED":
+            return {"label": "needs-human", "outcome": "to-human", "summary": "The PR was closed without merging."}
+        if info["mergeable"] == "CONFLICTING":
+            return {"label": "changes-requested", "outcome": "handed-on",
+                    "summary": f"The PR conflicts with `{info['base']}`: merge that branch into it and resolve."}
+        red = githost.checks_red(info)
+        if red:
+            return {"label": "changes-requested", "outcome": "handed-on",
+                    "summary": f"Checks failed on the PR: {', '.join(red[:5])}."}
+        vs = [m for c in info["comments"] for m in markers.parse(c["body"]) if m.kind == "verdict" and m.trusted()]
+        if vs and vs[-1].get("sha") != info["head"]:
+            return {"label": "in-review", "outcome": "handed-on",
+                    "summary": f"The PR changed since L5's verdict on `{str(vs[-1].get('sha'))[:7]}`; its head is "
+                               f"`{str(info['head'])[:7]}`."}
+        return None
+
+    def human_L8(self, ticket):
+        """Merge is a person's: hand over only a PR they can merge as it is."""
+        wait = {"label": self.sdef["on_human"], "outcome": "to-human",
+                "summary": f"The product's policy says a person does {self.step} {self.sdef['name']}."}
+        pr = self.pr_of(ticket)
+        if not pr or not pr.startswith("https://"):
+            return wait
+        info = githost.pr_info(pr)
+        r = self.pr_route(info)
+        if r:
+            return dict(r, links={"pr": pr})
+        if info["draft"]:
+            githost.mark_ready(pr)
+        if info["checks"] and not githost.checks_green(info):
+            wait["summary"] += " Checks are still running."
+        return dict(wait, links={"pr": pr})
+
     def script_L8(self, ticket):
         """Merge under the factory policy only when every BR-8 condition holds."""
         pr = self.pr_of(ticket)
@@ -456,8 +525,9 @@ class Worker:
         if not pr:
             return {"label": "needs-human", "outcome": "to-human", "summary": "No PR is recorded for this ticket."}
         info = githost.pr_info(pr)
-        if info["state"] == "MERGED":
-            return {"label": "merged", "outcome": "handed-on", "links": {"pr": pr}, "summary": "Already merged."}
+        r = self.pr_route(info)
+        if r:
+            return dict(r, links={"pr": pr})
         if not os.environ.get("FACTORY_SIGNING_KEY"):
             why.append("no signing key, so the factory verdict can't be trusted")
         verdicts = [(c, m) for c in info["comments"] for m in markers.parse(c["body"])
@@ -509,13 +579,25 @@ class Worker:
         if not cmd:
             return {"label": "ready-to-deploy", "outcome": "handed-on",
                     "summary": f"Repo {repo} defines no e2e or test command; nothing to run."}
-        d = self.ws.repo_dir(repo)
-        subprocess.run(["git", "-C", d, "pull", "-q", "--ff-only"], capture_output=True)
-        ok, out = _sh(cmd, d, self.sdef["timeout_min"] * 60)
+        src, base = self.ws.repo_dir(repo), r.get("branch") or "main"
+        sha = workdir.resolve(src, base)
+        at = f"{base}@{sha[:7]}"
+        pr = self.pr_of(ticket)
+        merged = githost.pr_info(pr)["merge_commit"] if pr and pr.startswith("https://") else None
+        if merged and subprocess.run(["git", "-C", src, "merge-base", "--is-ancestor", merged, sha],
+                                     capture_output=True).returncode != 0:
+            raise StepError(f"{at} does not contain {merged[:7]}, the merge of {pr}")
+        tree = os.path.join(work_root(), self.product, self.run, "tests")
+        try:
+            os.makedirs(os.path.dirname(tree), exist_ok=True)
+            ok, out = _sh(cmd, workdir.add(src, tree, sha), self.sdef["timeout_min"] * 60)
+        finally:
+            workdir.remove(src, tree)
+            shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
         if ok:
-            return {"label": "ready-to-deploy", "outcome": "handed-on", "summary": f"`{cmd}` passed in {repo}."}
+            return {"label": "ready-to-deploy", "outcome": "handed-on", "summary": f"`{cmd}` passed in {repo} at {at}."}
         res = {"label": "test-failed", "outcome": "handed-on",
-               "summary": f"`{cmd}` failed in {repo}; a failure ticket was filed.",
+               "summary": f"`{cmd}` failed in {repo} at {at}; a failure ticket was filed.",
                "create_tickets": [{"title": f"Automated tests fail in {repo} after #{ticket['id']}",
                                    "body": f"`{cmd}` failed after #{ticket['id']} merged.\n\n```\n{out[-3000:]}\n```",
                                    "fingerprint": f"repo:{repo}|test:{cmd}"}]}
@@ -548,6 +630,7 @@ class Worker:
                 res["summary"] = res["summary"] + "\n\n" + ag["summary"]
         except (OSError, ValueError):
             pass
+        self._cleanup(info)
         return res
 
     # ------------------------------------------------------------ L10 batch

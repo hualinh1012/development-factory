@@ -18,6 +18,7 @@ Size labels: `XS`, `S`, `M`, `L` (set by the worker from L2's result).
 - **One status at a time.** A swap adds the new label before removing the old one, so a ticket briefly carries two. Readers skip a ticket with two labels; the supervisor repairs one left that way.
 - **Claim before work.** A run moves a ticket from a queue status to its working status first ([claim protocol](../docs/architecture/C-application-architecture.md#4-claim-protocol)).
 - **Runs never wait for a person.** A step that needs one sets a waiting status and ends; the person's change (or the supervisor noticing it) starts the next run.
+- **Only a ready PR waits for a merge.** L8, and the supervisor while a PR waits in `awaiting-merge`, send it back: conflicts or failed checks → `changes-requested`, new commits since L5's verdict → `in-review`, closed without merging → `needs-human`.
 - **Every run reports** as a comment on the ticket.
 
 ## Transitions

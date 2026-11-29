@@ -167,12 +167,12 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "gh pr checkout", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh issue view", "gh issue comment"]
+    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh issue view", "gh issue comment"]
   L8:
     name: Merge
     input: [approved]
     working: [merging]
-    outputs: [merged, awaiting-merge]
+    outputs: [merged, awaiting-merge, changes-requested, in-review]
     runner: script
     skill: merge
     needs_repo: true

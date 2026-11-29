@@ -58,7 +58,10 @@ SH
   "${A[@]}" create --title t --body-file "$t/b" --status planned >/dev/null
   PATH="$t/bin:$PATH" FAKE_RESULT='{"label":"in-review","summary":"PR","links":{"pr":"local/1"}}' \
     "$FACTORY_ROOT/bin/factory-step" L4 site --agent claude >/dev/null
-  assert_eq "$d" "$(cat "$t/cwd")"
+  # its own worktree of that repo, not the shared checkout
+  assert_contains "$(cat "$t/cwd")" "/work/site/r-"
+  assert_eq "main" "$(git -C "$d" branch --show-current)"
+  assert_eq 1 "$(git -C "$d" worktree list | wc -l | tr -d ' ')"   # removed when the run ended
   assert_eq in-review "$("${A[@]}" get 1 | jq -r .status)"
 }
 

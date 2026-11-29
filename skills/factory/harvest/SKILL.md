@@ -14,7 +14,7 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first.
 
 ## Process
 
-1. **Load** the ticket, its design comment and the merged PR: diff, review comments, the factory verdict, and the PR description's notes.
+1. **Load** the ticket, its design comment and the merged PR: diff (`gh pr diff`), the PR description's notes, and the reviews, comments and inline threads in `pr-review.json` (your run context names it). Your checkout is the base branch after the merge.
 2. **Collect** findings that shipped unresolved: non-blocking review comments nobody addressed, `TODO`/`FIXME` lines the PR added, shortcuts the PR or design called out, and tests the design planned that are missing.
 3. **Filter.** Keep a finding when it names a concrete change in a concrete place. Drop style preferences and anything already tracked (search open tickets first).
 4. **Result:** `ready-to-test`, with one `create_tickets` entry per finding:

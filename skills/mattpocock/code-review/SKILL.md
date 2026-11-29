@@ -5,7 +5,7 @@ description: "Review the changes since a fixed point (commit, branch, tag, or me
 
 ## Factory rules
 
-Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. In a factory run this skill is step **L5 PR + review**. The fixed point is the PR's base branch; the spec is the ticket **and** its L3 design comment. Judge against the [review rubric](../../../rules/review-rubric.md) and post findings as PR review comments (`gh pr review --comment`, never `--approve`: your verdict is the factory's record).
+Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. In a factory run this skill is step **L5 PR + review**. Your checkout is the PR's head, and earlier reviews and inline threads are in `pr-review.json` (your run context names it, when the ticket has a PR on record). The fixed point is the PR's base branch; the spec is the ticket **and** its L3 design comment. Judge against the [review rubric](../../../rules/review-rubric.md) and post findings as PR review comments (`gh pr review --comment`, never `--approve`: your verdict is the factory's record).
 
 End with the result:
 - `approved` when nothing blocking remains, with `verdict: {"value": "approve", "sha": <PR head SHA you reviewed>, "merge_risk": "two-way" | "one-way"}`. `one-way` when the change is hard to undo (data migrations, public contract changes, deletions of stored data).

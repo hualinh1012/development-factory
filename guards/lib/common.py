@@ -14,6 +14,27 @@ def deny(reason):
     sys.exit(DENY)
 
 
+def main_checkout_path(path):
+    """`path` as it would be in the repo's main checkout. Factory runs work in linked worktrees outside
+    the workspace; the rules that apply are those of the workspace the main checkout sits in."""
+    path = os.path.realpath(path)
+    d = path
+    while not os.path.isdir(d):
+        d = os.path.dirname(d)
+    # inside a git hook GIT_DIR and friends would make rev-parse answer for the hook's repo and cwd
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    r = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir"],
+                       capture_output=True, text=True, env=env)
+    lines = r.stdout.splitlines()
+    if r.returncode != 0 or len(lines) != 3:
+        return path
+    top = os.path.realpath(lines[0])
+    gitdir, common = (os.path.realpath(os.path.join(d, x)) for x in lines[1:])
+    if gitdir == common or os.path.basename(common) != ".git":
+        return path
+    return os.path.normpath(os.path.join(os.path.dirname(common), os.path.relpath(path, top)))
+
+
 def find_repos_yaml(start):
     """Nearest repos.yaml at or above `start`, or None."""
     d = os.path.abspath(start)
@@ -77,6 +98,7 @@ def default_branches(repo_dir, remote="origin"):
         if ref.startswith(remote + "/"):
             branches.add(ref[len(remote) + 1:])
     top = _git(repo_dir, "rev-parse", "--show-toplevel")
+    top = main_checkout_path(top) if top else top
     ry = find_repos_yaml(top) if top else None
     if ry and top:
         ws = os.path.dirname(ry)

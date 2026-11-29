@@ -20,7 +20,8 @@ def _gh(*args, input=None):
 
 def pr_info(url):
     d = json.loads(_gh("pr", "view", url, "--json",
-                       "number,url,state,isDraft,headRefOid,baseRefName,files,statusCheckRollup,reviews,comments"))
+                       "number,url,state,isDraft,headRefOid,headRefName,baseRefName,mergeable,mergeCommit,files,"
+                       "statusCheckRollup,reviews,comments"))
     checks = []
     for c in d.get("statusCheckRollup") or []:
         state = (c.get("conclusion") or c.get("state") or "").upper()
@@ -29,6 +30,8 @@ def pr_info(url):
         checks.append({"name": c.get("name") or c.get("context"), "state": state})
     return {"number": d.get("number"), "url": d.get("url") or url, "state": (d.get("state") or "").upper(),
             "draft": bool(d.get("isDraft")), "head": d.get("headRefOid"), "base": d.get("baseRefName"),
+            "branch": d.get("headRefName"), "mergeable": (d.get("mergeable") or "").upper(),
+            "merge_commit": (d.get("mergeCommit") or {}).get("oid"),
             "files": [f.get("path") for f in d.get("files") or []], "checks": checks,
             "reviews": [{"author": (r.get("author") or {}).get("login", ""), "state": r.get("state"),
                          "body": r.get("body", ""), "at": r.get("submittedAt")} for r in d.get("reviews") or []],
@@ -36,30 +39,50 @@ def pr_info(url):
                           "at": c.get("createdAt")} for c in d.get("comments") or []]}
 
 
-THREADS = """query($owner: String!, $name: String!, $number: Int!) {
+THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } body } } } }
+    reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes {
+      isResolved isOutdated path line
+      comments(first: 100) { nodes { author { login } body url createdAt } } } }
   } } }"""
 
 
-def unresolved_threads(url):
-    """Review threads still open on the PR: [{"author", "body"}]. Raises GitHostError when they
-    can't be read, so callers fail closed."""
+def review_threads(url):
+    """Every inline review thread on the PR. Raises GitHostError when they can't be read."""
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)
     if not m:
         raise GitHostError(f"not a GitHub PR URL: {url}")
-    out = _gh("api", "graphql", "-f", f"query={THREADS}", "-f", f"owner={m.group(1)}", "-f", f"name={m.group(2)}",
-              "-F", f"number={m.group(3)}")
-    try:
-        nodes = json.loads(out)["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise GitHostError(f"unexpected review-thread data: {e}")
-    res = []
-    for n in nodes:
-        if not n.get("isResolved"):
-            first = ((n.get("comments") or {}).get("nodes") or [{}])[0]
-            res.append({"author": (first.get("author") or {}).get("login", ""), "body": first.get("body", "")})
-    return res
+    res, after = [], None
+    while True:
+        out = _gh("api", "graphql", "-f", f"query={THREADS}", "-f", f"owner={m.group(1)}", "-f", f"name={m.group(2)}",
+                  "-F", f"number={m.group(3)}", *(["-f", f"after={after}"] if after else []))
+        try:
+            data = json.loads(out)["data"]["repository"]["pullRequest"]["reviewThreads"]
+            for n in data["nodes"]:
+                res.append({"resolved": bool(n.get("isResolved")), "outdated": bool(n.get("isOutdated")),
+                            "path": n.get("path"), "line": n.get("line"),
+                            "comments": [{"author": (c.get("author") or {}).get("login", ""), "body": c.get("body", ""),
+                                          "url": c.get("url"), "at": c.get("createdAt")}
+                                         for c in (n.get("comments") or {}).get("nodes") or []]})
+            page = data.get("pageInfo") or {}
+        except (ValueError, KeyError, TypeError) as e:
+            raise GitHostError(f"unexpected review-thread data: {e}")
+        if not page.get("hasNextPage"):
+            return res
+        after = page["endCursor"]
+
+
+def unresolved_threads(url):
+    """Review threads still open on the PR: [{"author", "body"}] of each thread's first comment."""
+    firsts = [(t["comments"] or [{"author": "", "body": ""}])[0] for t in review_threads(url) if not t["resolved"]]
+    return [{"author": c["author"], "body": c["body"]} for c in firsts]
+
+
+BAD = {"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+
+
+def checks_red(info):
+    return [c["name"] or "?" for c in info["checks"] if c["state"] in BAD]
 
 
 def checks_green(info):

@@ -3,7 +3,8 @@
 - repairs tickets left in transition (zero-or-two labels, BR-5),
 - returns `blocked` tickets to `ready-for-agent` when their blockers have closed,
 - returns `needs-info` tickets to `triage` when someone answers after L2's question,
-- sets `merged` when a person merged an `awaiting-merge` PR,
+- sets `merged` when a person merged an `awaiting-merge` PR, and sends the ticket back when that PR
+  went stale (conflicts, failed checks, new commits since the verdict, closed),
 - enforces the review-loop cap on tickets waiting in `changes-requested`,
 and reports every action on the ticket and to the dashboard."""
 import time
@@ -135,11 +136,12 @@ class Supervisor:
             if not pr:
                 continue
             try:
-                state = githost.pr_info(pr)["state"]
+                r = w.pr_route(githost.pr_info(pr))
             except githost.GitHostError:
                 continue
-            if state == "MERGED":
-                self._act(full, "awaiting-merge", "merged", f"A person merged {pr}.", links={"pr": pr})
+            if r:
+                why = f"A person merged {pr}." if r["label"] == "merged" else r["summary"]
+                self._act(full, "awaiting-merge", r["label"], why, links={"pr": pr})
 
     def review_cap(self):
         cap = self.ws.policy.limits["review_cycles"]

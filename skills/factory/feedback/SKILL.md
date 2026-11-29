@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Feedback
 
-Step **L6 Fix comments** of the factory ([steps](../../../workflows/steps.md)). It runs when a ticket is in `changes-requested`: L5 or a person asked for changes on its PR.
+Step **L6 Fix comments** of the factory ([steps](../../../workflows/steps.md)). It runs when a ticket is in `changes-requested`: L5 or a person asked for changes on its PR, or the PR conflicts or has failed checks.
 
 ## Factory rules
 
@@ -14,12 +14,13 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 
 ## Process
 
-1. **Load the work.** Read the ticket, its L3 design comment and its PR (tracker doc commands), the PR diff, every unresolved review comment and every human comment since the last factory commit. State the PR and ticket you're working on.
-2. **Check out the PR branch** in the target repo (`git rev-parse --show-toplevel` first). Stay on that branch.
-3. **Address each comment.** For each one: fix it test-first with the `tdd` skill, or, if you disagree, reply with a concrete reason instead of changing code. Blocking findings from the [review rubric](../../../rules/review-rubric.md) are fixed or escalated, every one.
-4. **Verify.** Run the repo's `commands` (tests and lint) from `repos.yaml`. All green before you push.
-5. **Push** normal commits to the same branch; history stays as it is.
-6. **Report.** Comment on the PR: what changed per comment, what you declined and why.
-7. **Result:** `in-review` with `links.pr`, or `needs-human` when a comment needs a decision you can't make.
+1. **Load the work.** Read the ticket, its L3 design comment and its PR (tracker doc commands), the PR diff, the reviews, comments and inline threads in `pr-review.json` (your run context names it), and the latest factory report on the ticket. Every unresolved thread and every human comment since the last factory commit is yours to address. State the PR and ticket you're working on.
+2. **Work in your run's checkout**, already detached at the PR's head (`git rev-parse --show-toplevel` first). Commit there; don't check the branch out.
+3. **Conflicts and checks.** When the latest report says the PR conflicts, `git fetch origin` and `git merge origin/<base>`, and resolve with both sides' intent; when it names failed checks, read `gh pr checks` and fix the cause. A guard that blocks the merge commit, or a conflict you can't settle → `needs-human`.
+4. **Address each comment.** For each one: fix it test-first with the `tdd` skill, or, if you disagree, reply with a concrete reason instead of changing code. Blocking findings from the [review rubric](../../../rules/review-rubric.md) are fixed or escalated, every one.
+5. **Verify.** Run the repo's `commands` (tests and lint) from `repos.yaml`. All green before you push.
+6. **Push** normal commits with the push command in your run context; history stays as it is.
+7. **Report.** Comment on the PR: what changed per comment, what you declined and why.
+8. **Result:** `in-review` with `links.pr`, or `needs-human` when a comment needs a decision you can't make.
 
 A comment asking for work outside the ticket's scope gets a reply that it needs its own ticket; list that ticket in `create_tickets` (with a `fingerprint`) instead of doing the work.

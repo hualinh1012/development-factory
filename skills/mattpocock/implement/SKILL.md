@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. In a factory run this skill is step **L4 Implement**:
 - Implement the ticket by the **L3 design comment** on it (the latest one). Where the design is wrong or incomplete, follow the ticket's acceptance criteria and say where you departed in the PR and your summary.
-- Work on a new branch named `factory/<ticket>-<slug>`, started from `origin/<branch>`, where `<branch>` is the repo's `branch` in `repos.yaml` (fetch it first). Open the PR with `--base <branch>`: it may differ from the git host's default branch. Use the repo's `commands` from `repos.yaml` for tests and lint; all green before you push.
+- Work in your run's own checkout (your run context names it). Create a new branch named `factory/<ticket>-<slug>`, started from `origin/<branch>`, where `<branch>` is the repo's `branch` in `repos.yaml` (fetch it first). Open the PR with `--base <branch>`: it may differ from the git host's default branch. Use the repo's `commands` from `repos.yaml` for tests and lint; all green before you push.
 - Finish with a PR **ready for review** (never a draft) linked to the ticket (shape: the `pr` skill and [templates/pr.md](../../../templates/pr.md)), meeting the [PR checklist](../../../rules/pr-checklist.md).
 - Result: `in-review` with `links.pr`. If the work needs a `protected` path or a decision the design didn't settle, end with `needs-human` and say why.
 - "Ask" below means: decide by the ticket and design, or end with `needs-human`.

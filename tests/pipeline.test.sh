@@ -244,12 +244,139 @@ test_l8_refuses_red_checks_and_protected_paths() {
   export FACTORY_SIGNING_KEY=k1
   local id; id="$(_l8_ticket)"
   local v; v="$(python3 -I -c "import sys; sys.path.insert(0,'$FACTORY_ROOT/bin/lib'); from factory import markers; print(markers.fmt('verdict', value='approve', sha='abc123', risk='two-way', run='r-x'))")"
-  _pr_json "$v" FAILURE '[{"path":".github/workflows/ci.yml"}]'
+  _pr_json "$v" FAILURE
+  "$STEP" L8 sample >/dev/null
+  assert_eq changes-requested "$(_status "$id")"
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "Checks failed on the PR: ci"
+  _set "$id" approved
+  _pr_json "$v" PENDING '[{"path":".github/workflows/ci.yml"}]'
   "$STEP" L8 sample >/dev/null
   assert_eq awaiting-merge "$(_status "$id")"
   local last; last="$("${A[@]}" get "$id" | jq -r '.comments[-1].body')"
   assert_contains "$last" "checks are not all green"
   assert_contains "$last" "protected paths"
+}
+
+# _edit_pr <jq filter>: change the fake PR
+_edit_pr() { jq "$1" "$T/pr.json" > "$T/pr2.json" && mv "$T/pr2.json" "$T/pr.json"; }
+_unsigned_verdict() { echo "<!-- factory:verdict value=approve sha=abc123 risk=two-way run=r-x -->"; }
+
+test_l8_human_hands_over_only_a_ready_pr() {
+  _setup; _fake_gh
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_unsigned_verdict)"
+  "$STEP" L8 sample >/dev/null
+  assert_eq awaiting-merge "$(_status "$id")"
+  assert_contains "$(cat "$T/gh.log")" "pr ready"          # was a draft
+  assert_not_contains "$(cat "$T/gh.log")" "pr merge"
+  _set "$id" approved; _edit_pr '.state = "MERGED"'
+  "$STEP" L8 sample >/dev/null; assert_eq merged "$(_status "$id")"
+  _set "$id" approved; _edit_pr '.state = "OPEN" | .mergeable = "CONFLICTING"'
+  "$STEP" L8 sample >/dev/null; assert_eq changes-requested "$(_status "$id")"
+  _set "$id" approved; _edit_pr '.mergeable = "MERGEABLE" | .headRefOid = "def456"'
+  "$STEP" L8 sample >/dev/null; assert_eq in-review "$(_status "$id")"
+  _set "$id" approved; _edit_pr '.state = "CLOSED"'
+  "$STEP" L8 sample >/dev/null; assert_eq needs-human "$(_status "$id")"
+}
+
+test_supervisor_sends_back_stale_waiting_prs() {
+  _setup; _fake_gh
+  local id; id="$(_l8_ticket)"; _set "$id" awaiting-merge
+  _pr_json "$(_unsigned_verdict)" PENDING
+  "$SUP" sample >/dev/null; assert_eq awaiting-merge "$(_status "$id")"   # still running: leave it
+  _edit_pr '.mergeable = "CONFLICTING" | .baseRefName = "develop"'
+  "$SUP" sample >/dev/null; assert_eq changes-requested "$(_status "$id")"
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" 'conflicts with `develop`'
+  _set "$id" awaiting-merge; _edit_pr '.mergeable = "MERGEABLE" | .headRefOid = "def456"'
+  "$SUP" sample >/dev/null; assert_eq in-review "$(_status "$id")"
+}
+
+# _origin: give the sample repo a bare origin; sets BASE_SHA (origin main, ahead of the checkout,
+# which sits on another branch) and PR_SHA (refs/pull/1/head)
+_origin() {
+  local r="$WS/repos/api"
+  make_bare_from "$r" "$T/api.git"
+  git clone -q "$T/api.git" "$T/other"
+  echo new > "$T/other/new.txt"; commit_all "$T/other" new; git -C "$T/other" push -q origin main
+  BASE_SHA="$(git -C "$T/other" rev-parse HEAD)"
+  git -C "$T/other" switch -q -c feat; echo pr > "$T/other/pr.txt"; commit_all "$T/other" pr
+  git -C "$T/other" push -q origin HEAD:refs/pull/1/head
+  PR_SHA="$(git -C "$T/other" rev-parse HEAD)"
+  git -C "$r" switch -q -c leftover
+}
+
+test_l9_tests_the_base_branch_in_a_clean_worktree() {
+  _setup; _origin
+  yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/repos.yaml"
+  local id; id="$(_new t)"; _set "$id" ready-to-test
+  assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "main@${BASE_SHA:0:7}"
+  assert_eq "" "$(git -C "$WS/repos/api" status --porcelain)"
+  assert_eq leftover "$(git -C "$WS/repos/api" branch --show-current)"
+  assert_eq 1 "$(git -C "$WS/repos/api" worktree list | wc -l | tr -d ' ')"
+}
+
+test_l9_fails_when_origin_is_unreachable_or_lacks_the_merge() {
+  _setup; _fake_gh; _origin
+  local id; id="$(_l8_ticket)"; _set "$id" ready-to-test
+  _pr_json ""; _edit_pr ".mergeCommit = {oid: \"$PR_SHA\"}"     # merged elsewhere, not into main
+  git -C "$WS/repos/api" fetch -q origin refs/pull/1/head
+  assert_contains "$("$STEP" L9 sample | jq -r .reason)" "does not contain ${PR_SHA:0:7}"
+  assert_eq ready-to-test "$(_status "$id")"
+  _pr_json ""; rm -rf "$T/api.git"
+  "$STEP" L9 sample >/dev/null
+  assert_not_contains "$("${A[@]}" get "$id" | jq -r '[.comments[].body] | join(" ")')" "ready-to-deploy"
+}
+
+test_review_runs_get_the_pr_head_and_its_threads() {
+  _setup; _fake_gh; _origin
+  local id; id="$(_l8_ticket)"; _set "$id" in-review
+  _pr_json ""; _edit_pr '.headRefName = "factory/1-x"'
+  echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[
+    {"isResolved":false,"path":"a.py","line":7,"comments":{"nodes":[{"author":{"login":"alice"},"body":"Why this?"}]}}]}}}}}' > "$T/threads.json"
+  local c; c="$("$STEP" claim L5 sample)"
+  assert_eq "$PR_SHA" "$(git -C "$(jq -r .folder <<<"$c")" rev-parse HEAD)"
+  assert_eq "a.py:7 Why this?" "$(jq -r '.threads[0] | "\(.path):\(.line) \(.comments[0].body)"' "$(jq -r .result_dir <<<"$c")/pr-review.json")"
+  local ctx; ctx="$("$FACTORY_ROOT/bin/factory-run" --context-only --step L5 --ticket "$id" --run "$(jq -r .run <<<"$c")" sample/api)"
+  assert_contains "$ctx" "pr-review.json"
+  assert_contains "$ctx" "$(jq -r .folder <<<"$c")"
+  assert_contains "$ctx" 'the head of the PR branch `factory/1-x`'
+  assert_not_contains "$ctx" "git push origin HEAD"            # read-only step
+  "$STEP" release sample --run "$(jq -r .run <<<"$c")" >/dev/null
+  [[ ! -e "$(jq -r .folder <<<"$c")" ]] || _fail "worktree left behind"
+  _set "$id" changes-requested
+  c="$("$STEP" claim L6 sample)"
+  ctx="$("$FACTORY_ROOT/bin/factory-run" --context-only --step L6 --ticket "$id" --run "$(jq -r .run <<<"$c")" sample/api)"
+  assert_contains "$ctx" "git push origin HEAD:refs/heads/factory/1-x"
+  "$STEP" release sample --run "$(jq -r .run <<<"$c")" >/dev/null
+  _set "$id" merged
+  c="$("$STEP" claim L7 sample)"
+  assert_eq "$BASE_SHA" "$(git -C "$(jq -r .folder <<<"$c")" rev-parse HEAD)"
+  assert_file "$(jq -r .result_dir <<<"$c")/pr-review.json"
+}
+
+test_unreadable_threads_release_the_run() {
+  _setup; _fake_gh; _origin
+  local id; id="$(_l8_ticket)"; _set "$id" changes-requested
+  _pr_json ""; echo 'not json' > "$T/threads.json"
+  assert_eq failed "$("$STEP" claim L6 sample | jq -r .outcome)"
+  assert_eq changes-requested "$(_status "$id")"
+}
+
+test_guards_apply_in_run_worktrees() {
+  _setup; _origin
+  yq -i '.repos[0].protected = ["infra/**"]' "$WS/repos.yaml"
+  local id; id="$(_new t)"; _set "$id" planned
+  local f; f="$("$STEP" claim L4 sample | jq -r .folder)"
+  local G="$FACTORY_ROOT/guards"; mkdir -p "$f/infra"
+  assert_exit 2 "$G/check-protected-path" "$f/infra/main.tf"
+  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$f/.github/workflows/ci.yml"
+  FACTORY_RUN=1 assert_exit 0 "$G/check-protected-path" "$f/src/a.ts"
+  # the same inside a hook, where git exports GIT_DIR
+  ( cd "$f" && GIT_DIR="$(git rev-parse --git-dir)" assert_exit 2 "$G/check-protected-path" "$f/infra/main.tf" )
+  yq -i '.repos[0].release_branch = "rel"' "$WS/repos.yaml"
+  ( cd "$f" && assert_exit 2 "$G/check-git-command" "git push origin HEAD:refs/heads/rel" )
+  ( cd "$f" && assert_exit 0 "$G/check-git-command" "git push origin HEAD:refs/heads/factory/1-x" )
 }
 
 test_l9_pass_and_fail() {

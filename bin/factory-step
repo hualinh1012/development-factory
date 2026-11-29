@@ -19,7 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from factory import config, worker  # noqa: E402
+from factory import config, githost, worker, workdir  # noqa: E402
 from factory.trackers.base import TrackerError  # noqa: E402
 
 
@@ -69,6 +69,8 @@ def main(argv):
                     except worker.StepError as e:
                         out = w.execute(t)
                         out["reason"] = str(e)
+                    except (workdir.WorkdirError, githost.GitHostError) as e:
+                        out = w.fail(t, str(e))
         else:
             if not a.run:
                 p.error("--run is required")

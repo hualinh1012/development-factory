@@ -51,7 +51,7 @@ Every step follows the same cycle. Statuses are labels on the ticket (BR-15).
 | L4 Implement | `planned` | `implementing` | `in-review` (a PR, never a draft, that follows the L3 design), `needs-human` | — | — |
 | L5 PR + review | `in-review` | `reviewing` | `approved`, `changes-requested` | — | Reviewer may also request changes |
 | L6 Fix comments | `changes-requested` | `fixing` | `in-review`, `needs-human` (loop cap) | — | Reviewer comments feed it |
-| L8 Merge | `approved` | `merging` | `merged`; `awaiting-merge` under the `human` policy or when BR-8 doesn't hold; `needs-human` | — | A person merges `awaiting-merge` PRs; the supervisor then sets `merged` |
+| L8 Merge | `approved` | `merging` | `merged`; `awaiting-merge` under the `human` policy or when BR-8 doesn't hold; `changes-requested` when the PR conflicts or a check failed; `in-review` when it changed since L5's verdict; `needs-human` | — | A person merges `awaiting-merge` PRs; the supervisor then sets `merged` |
 | L7 Feedback + tech debt | `merged` | `harvesting` | `ready-to-test` | Follow-ups (L1) | — |
 | L9 Automated tests | `ready-to-test` | `testing` | `ready-to-deploy`, `test-failed` | Failure tickets (L1) | — |
 | L10 Deploy + verify | `ready-to-deploy` (deploy), `deployed` (verify) | `deploying`, `verifying` | `deployed`; `awaiting-deploy` under the `human` policy; then `done` (closed) or `deploy-failed` | Incident tickets (L1) | A person deploys `awaiting-deploy` tickets and sets them `deployed`; the factory always verifies |

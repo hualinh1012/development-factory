@@ -10,7 +10,7 @@ The factory's pipeline is ten **steps** (L1–L10) plus a supervisor. Each step 
 | L4 Implement | `planned` → `implementing` | `in-review` | agent | `implement` (+ `tdd`, `pr`) |
 | L5 PR + review | `in-review` → `reviewing` | `approved`, `changes-requested` | agent | `code-review` |
 | L6 Fix comments | `changes-requested` → `fixing` | `in-review` | agent | `feedback` |
-| L8 Merge | `approved` → `merging` | `merged`, `awaiting-merge` | script | `merge` (rules) |
+| L8 Merge | `approved` → `merging` | `merged`, `awaiting-merge`; `changes-requested` (conflicts, failed checks), `in-review` (new commits since the verdict) | script | `merge` (rules) |
 | L7 Feedback + tech debt | `merged` → `harvesting` | `ready-to-test` | agent | `harvest` |
 | L9 Automated tests | `ready-to-test` → `testing` | `ready-to-deploy`, `test-failed` | script (+ agent on failure) | `verify-tests` |
 | L10 Deploy + verify | `ready-to-deploy` → `deploying`, `deployed` → `verifying` | `deployed`, `done`, `deploy-failed` | script, batch (+ agent on failure) | `deploy` |
