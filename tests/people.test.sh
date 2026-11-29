@@ -95,8 +95,10 @@ test_github_links_need_more_than_a_mention() {
     {__typename:"CrossReferencedEvent",willCloseTarget:true,source:{url:"u2",body:""}},
     {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u3",body:"Refs #7\nmore"}},
     {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u4",body:"like #7, but other"}},
-    {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u5",body:"Refs #77"}}]}}}}}' > "$T/linked.json"
-  assert_eq "u1 u2 u3" "$(python3 -c "import sys; sys.path.insert(0,'$FACTORY_ROOT/bin/lib'); from factory import githost; print(*githost.linked_prs('o/api','7'))")"
+    {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u5",body:"Refs #77"}},
+    {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u6",body:"Closes #7"}},
+    {__typename:"CrossReferencedEvent",willCloseTarget:false,source:{url:"u7",title:"Add x (#7)",body:""}}]}}}}}' > "$T/linked.json"
+  assert_eq "u1 u2 u3 u6 u7" "$(python3 -c "import sys; sys.path.insert(0,'$FACTORY_ROOT/bin/lib'); from factory import githost; print(*githost.linked_prs('o/api','7'))")"
 }
 
 # ---------------------------------------------------------------- 7: whose comment

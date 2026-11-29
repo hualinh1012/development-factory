@@ -21,8 +21,14 @@ def _key():
     return k.encode() if k else None
 
 
-def _sign(kind, payload):
-    key = _key()
+def _verify_keys():
+    """The current key, and during a rotation the one before it. Only the current key signs."""
+    old = os.environ.get("FACTORY_SIGNING_KEY_OLD", "")
+    return [k for k in (_key(), old.encode() if old and _key() else None) if k]
+
+
+def _sign(kind, payload, key=None):
+    key = key or _key()
     if not key:
         return None
     return hmac.new(key, f"{kind}\n{payload}".encode(), hashlib.sha256).hexdigest()[:32]
@@ -81,8 +87,7 @@ def parse(text, comment=None):
                     except ValueError:
                         pass
                 data[k] = v
-        expect = _sign(kind, body)
-        valid = bool(sig) and expect is not None and hmac.compare_digest(sig, expect)
+        valid = bool(sig) and any(hmac.compare_digest(sig, _sign(kind, body, k)) for k in _verify_keys())
         out.append(Marker(kind, data, bool(sig), valid, comment))
     return out
 

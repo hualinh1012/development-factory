@@ -16,6 +16,7 @@ def main():
     p.add_argument("--mode", default=os.environ.get("FACTORY_MODE", "local"), choices=["local", "automation"])
     a = p.parse_args()
     identity.apply()
+    identity.warn_unsigned()
     try:
         out = supervisor.Supervisor(a.product, a.mode).run_once()
     except (config.ConfigError, TrackerError) as e:

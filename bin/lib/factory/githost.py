@@ -51,23 +51,27 @@ LINKED = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) {
     timelineItems(first: 100, itemTypes: [CONNECTED_EVENT, CROSS_REFERENCED_EVENT]) { nodes { __typename
       ... on ConnectedEvent { subject { ... on PullRequest { url } } }
-      ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url body } } } } }
+      ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url title body } } } } }
   } } }"""
 
 
 def linked_prs(repo, number):
-    """PRs linked to a GitHub issue: connected by a person, closing it, or saying `Refs #n` / `Ticket: #n`.
-    A PR that only mentions the issue doesn't count."""
+    """PRs linked to a GitHub issue: connected by a person, naming it in the title, or saying `Refs #n`,
+    `Closes #n` and the like. A PR that only mentions the issue doesn't count."""
     owner, name = repo.split("/", 1)
     out = _gh("api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f", f"name={name}",
               "-F", f"number={number}")
-    says = re.compile(rf"\b(?:refs?|ticket|issue|part of)\b:?\s+(?:{re.escape(repo)})?#{number}\b", re.I)
+    # GitHub reports willCloseTarget only for PRs into the default branch, so read the keywords too
+    ref = rf"(?:{re.escape(repo)})?#{number}\b"
+    says = re.compile(rf"\b(?:refs?|ticket|part of|follow-up to|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+{ref}", re.I)
+    titled = re.compile(ref, re.I)
     res = []
     try:
         for n in json.loads(out)["data"]["repository"]["issue"]["timelineItems"]["nodes"]:
             p = n.get("subject") or n.get("source") or {}
             if p.get("url") and (n["__typename"] == "ConnectedEvent" or n.get("willCloseTarget")
-                                 or says.search(p.get("body") or "")) and p["url"] not in res:
+                                 or says.search(p.get("body") or "")
+                                 or titled.search(p.get("title") or "")) and p["url"] not in res:
                 res.append(p["url"])
     except (ValueError, KeyError, TypeError) as e:
         raise GitHostError(f"unexpected linked-PR data: {e}")

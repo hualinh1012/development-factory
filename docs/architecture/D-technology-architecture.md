@@ -92,6 +92,31 @@ If the dashboard is down or restarts, the factory keeps working and nothing is l
 
 In automation mode agents never act under a person's account, and every factory change is attributable to the bot and a run ID. **Local mode** uses the person's `gh` login unless `FACTORY_GH_TOKEN` holds a bot account's fine-grained token or an App installation token (issues, pull requests and contents: read and write, on the product's repos only): the worker, supervisor, adapter and the runs they start then act as that account. Give it in the shell that starts the worker, for example `export FACTORY_GH_TOKEN="$(security find-generic-password -s factory-gh-token -w)"` on macOS. Either way, every comment the worker posts carries a marker, and readers tell factory comments from people's by the marker, never by the account.
 
+### Signing key
+
+`FACTORY_SIGNING_KEY` signs the markers that steer the pipeline (reports, releases, verdicts). Without it anyone who can comment could forge one, so the commands warn, and L8 never merges. Only the worker and supervisor hold it: the launcher and the worker remove it, and the command that reads it, from every agent's environment. An agent started some other way, such as a chat's own sub-agent, is not covered.
+
+**Set it up (local mode)**, once per machine. On macOS, put a new key in the keychain, then let the worker read it:
+
+```bash
+security add-generic-password -U -a "$USER" -s factory-signing-key -w "$(openssl rand -hex 32)"
+export FACTORY_SIGNING_KEY_CMD='security find-generic-password -s factory-signing-key -w'
+```
+
+Any command that prints the key works on other systems. If it prints nothing, the worker stops. Every machine and the ops repo that work on the same product need the same key.
+
+**Turn it on for a product with history.** Unsigned markers stop counting from then on, so do it with no run in progress:
+
+| Ticket is in | What to do |
+|---|---|
+| `triage` to `planned`, and waiting before that | Nothing; a `planned` ticket's design comment still stands. Its size and repo come from the labels and the brief |
+| `in-review` to `merged`, and `awaiting-merge` | Comment the PR's URL and set `in-review`: L5 reviews it again and its verdict is signed (a merged PR goes straight to `merged`) |
+| `ready-to-test` and later | Nothing; comment the PR's URL if L9 should check its merge |
+
+Attempt, review and clarification counters start again at zero.
+
+**Rotate it.** Set the old key as `FACTORY_SIGNING_KEY_OLD` and the new one as the key: both verify, only the new one signs. Remove the old one when no open ticket depends on it. After a leak, skip the overlap and follow the table above.
+
 ## 4. Guardrails in depth
 
 | Layer | Mechanism | Covers |

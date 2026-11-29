@@ -713,7 +713,7 @@ class Worker:
         src, base = self.ws.repo_dir(repo), r.get("branch") or "main"
         sha = workdir.resolve(src, base)
         at = f"{base}@{sha[:7]}"
-        for pr in self.prs_of(ticket):
+        for pr in self.prs_of(ticket) or self.find_prs(ticket):
             merged = githost.pr_info(pr)["merge_commit"] if pr.startswith("https://") else None
             if merged and subprocess.run(["git", "-C", src, "merge-base", "--is-ancestor", merged, sha],
                                          capture_output=True).returncode != 0:

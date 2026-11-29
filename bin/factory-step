@@ -35,6 +35,7 @@ def main(argv):
         print(__doc__)
         return 0
     identity.apply()
+    identity.warn_unsigned()
     cmd = argv[0] if argv and argv[0] in ("claim", "complete", "release") else "run"
     rest = argv[1:] if cmd != "run" else argv
     p = argparse.ArgumentParser(prog="factory-step " + ("" if cmd == "run" else cmd))
