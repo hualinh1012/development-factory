@@ -1,5 +1,5 @@
 contract_version: 2
-factory_version: v0.2.0
+factory_version: v0.1.0
 product: example
 tracker:
   type: github

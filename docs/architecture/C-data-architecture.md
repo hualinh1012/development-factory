@@ -84,7 +84,7 @@ Two files in the workspace, with different owners.
 
 ```yaml
 contract_version: 2
-factory_version: v0.2.0
+factory_version: v0.1.0
 product: example
 tracker:                         # new: how the tracker adapter reaches the tracker
   type: github
@@ -153,7 +153,7 @@ The machine that runs a step also appends one JSON line to `runs/<date>.jsonl`, 
 ```json
 {"ts": "2026-11-28T10:00:00Z", "run": "r-7f3a", "mode": "automation", "product": "example", "step": "L4",
  "ticket": "42", "repo": "example-api", "agent": "claude", "model": "tier:medium", "model_name": "sonnet",
- "factory_version": "v0.2.0", "claim": "won", "duration_s": 812,
+ "factory_version": "v0.1.0", "claim": "won", "duration_s": 812,
  "outcome": "handed-on", "status_after": "in-review", "exit_code": 0}
 ```
 

@@ -19,7 +19,7 @@ Contract v1 (no `tracker`, no policy) is still accepted by `bin/bootstrap.sh` an
 
 ```yaml
 contract_version: 2            # required; 1 or 2 (this document describes 2)
-factory_version: v0.2.0        # required; the factory tag this product runs on
+factory_version: v0.1.0        # required; the factory tag this product runs on
 product: example               # required; short product name
 tracker:                       # v2, required: how the tracker adapter reaches the tracker
   type: github                 # github | local
