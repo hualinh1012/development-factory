@@ -82,10 +82,10 @@ test_i2_hook_uses_cwd() {
 test_i3_guardrail_files_protected_in_runs() {
   local t; t="$(mktmp)"; WS="$t/ws"
   make_workspace "$WS" '[{"name":"api","url":"file:///x","branch":"main"}]'
-  assert_exit 0 "$G/check-protected-path" "$WS/repos.yaml"
-  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/repos.yaml"
+  assert_exit 0 "$G/check-protected-path" "$WS/.factory/repos.yaml"
+  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/.factory/repos.yaml"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/AGENTS.md"
-  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/docs/agents/triage-labels.md"
+  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/.factory/labels.md"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$FACTORY_ROOT/githooks/pre-commit"
 }
 test_i3_codex_no_writable_factory_dir() {
@@ -102,7 +102,7 @@ test_i3_codex_no_writable_factory_dir() {
 test_i4_rename_out_of_protected_blocked() {
   local t; t="$(mktmp)"; WS="$t/ws"
   make_workspace "$WS" '[{"name":"api","url":"file:///x","branch":"main"}]'
-  yq -i '.protected = ["**/migrations/**"]' "$WS/repos.yaml"
+  yq -i '.protected = ["**/migrations/**"]' "$WS/.factory/repos.yaml"
   make_repo "$WS/repos/api"; cd "$WS/repos/api"
   mkdir migrations; printf 'create table x;\n' > migrations/001.sql; commit_all . add
   git config core.hooksPath "$FACTORY_ROOT/githooks"
@@ -141,17 +141,6 @@ test_i5_bad_repo_name_rejected() {
   assert_contains "$out" "invalid: repo name ../evil"
 }
 
-# I6 workspace must ignore repos/
-test_i6_skeleton_ignores_repos() { assert_contains "$(cat "$FACTORY_ROOT/templates/workspace-skeleton/.gitignore")" "/repos/*"; }
-test_i6_validate_requires_repos_ignored() {
-  local d; d="$(mktmp)/ws"
-  make_workspace "$d" '[{"name":"a","url":"file:///x","branch":"main"}]'
-  printf '' > "$d/.gitignore"
-  source "$FACTORY_ROOT/bin/lib/contract.sh"
-  local out; out="$(validate_workspace "$d" 2>&1 || true)"
-  assert_contains "$out" "invalid: repos/ is not gitignored"
-}
-
 # I7 binary conflict does not abort
 test_i7_binary_conflict_is_conflict() {
   local out; out="$(cd "$FACTORY_ROOT/bin/lib" && python3 -c '
@@ -174,7 +163,7 @@ test_i8_claude_readonly_disallows_edits() {
 
 # I9 hook fails closed
 test_i9_hook_fails_closed_on_bad_yaml() {
-  local t; t="$(mktmp)"; mkdir -p "$t/ws/repos/api"; printf 'repos: [\n' > "$t/ws/repos.yaml"
+  local t; t="$(mktmp)"; mkdir -p "$t/ws/repos/api" "$t/ws/.factory"; printf 'repos: [\n' > "$t/ws/.factory/repos.yaml"
   local rc=0; jq -n --arg f "$t/ws/repos/api/x" '{tool_name:"Edit", tool_input:{file_path:$f}}' \
     | "$FACTORY_ROOT/adapters/claude/hooks/pretooluse.sh" 2>/dev/null || rc=$?
   assert_eq 2 "$rc"
@@ -182,7 +171,7 @@ test_i9_hook_fails_closed_on_bad_yaml() {
 test_i9_protected_string_not_split() {
   local t; t="$(mktmp)"; WS="$t/ws"
   make_workspace "$WS" '[{"name":"api","url":"file:///x","branch":"main"}]'
-  yq -i '.protected = "secret/**"' "$WS/repos.yaml"
+  yq -i '.protected = "secret/**"' "$WS/.factory/repos.yaml"
   assert_exit 0 "$G/check-protected-path" "$WS/repos/api/ok.txt"
   assert_exit 2 "$G/check-protected-path" "$WS/secret/x"
 }

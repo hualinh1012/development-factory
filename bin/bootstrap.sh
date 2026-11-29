@@ -63,6 +63,7 @@ if [[ -z "$ws_ref" ]]; then
 fi
 ws_action="$(sync_repo "$WS" "$URL" "$ws_ref" "$name")" || { echo "workspace $name could not be cloned or updated" >&2; exit 1; }
 
+REPOS_YAML="$(factory_file "$WS" repos.yaml)"
 if ! problems="$(validate_workspace "$WS")"; then
   echo "workspace $name does not satisfy the factory workspace contract:" >&2
   echo "$problems" >&2
@@ -72,14 +73,19 @@ fi
 factory_version_check "$WS" "$FACTORY" "$STRICT" || exit 1
 
 rows=("$name|$(git -C "$WS" branch --show-current)|$(git -C "$WS" rev-parse --short HEAD)|$ws_action")
-n="$(yq '.repos | length' "$WS/repos.yaml")"
-mkdir -p "$WS/repos"
+n="$(yq '.repos | length' "$REPOS_YAML")"
+SINGLE="$(yq '[.repos[] | select(.path == ".")] | length' "$REPOS_YAML")"
+# keep the cloned repos out of the workspace's git without touching its files
+[[ "$SINGLE" != 0 ]] || mkdir -p "$WS/repos"
+if [[ "$SINGLE" == 0 ]] && ! git -C "$WS" check-ignore -q repos/__factory_probe__; then
+  printf '/repos/*\n!/repos/README.md\n!/repos/AGENTS.md\n!/repos/CLAUDE.md\n' >> "$(git -C "$WS" rev-parse --absolute-git-dir)/info/exclude"
+fi
 failures=0
 for ((i = 0; i < n; i++)); do
-  rname="$(yq ".repos[$i].name" "$WS/repos.yaml")"
-  rurl="$(yq ".repos[$i].url" "$WS/repos.yaml")"
-  rbranch="$(yq ".repos[$i].branch" "$WS/repos.yaml")"
-  if [[ "$(yq ".repos[$i].path // \"\"" "$WS/repos.yaml")" == "." ]]; then
+  rname="$(yq ".repos[$i].name" "$REPOS_YAML")"
+  rurl="$(yq ".repos[$i].url" "$REPOS_YAML")"
+  rbranch="$(yq ".repos[$i].branch" "$REPOS_YAML")"
+  if [[ "$(yq ".repos[$i].path // \"\"" "$REPOS_YAML")" == "." ]]; then
     # single-repo product: the workspace is the code repo, already synced above
     git -C "$WS" config core.hooksPath "$FACTORY/githooks"
     rows+=("$rname (workspace)|$(git -C "$WS" branch --show-current)|$(git -C "$WS" rev-parse --short HEAD)|$ws_action")

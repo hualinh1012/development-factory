@@ -35,15 +35,22 @@ def main_checkout_path(path):
     return os.path.normpath(os.path.join(os.path.dirname(common), os.path.relpath(path, top)))
 
 
-def find_repos_yaml(start):
-    """Nearest repos.yaml at or above `start`, or None."""
+FACTORY_DIR = ".factory"     # a product's factory files; a product without it is not onboarded
+
+
+def factory_file(ws, name):
+    """A workspace's factory file. Python's one lookup for where they live (bash: bin/lib/contract.sh)."""
+    return os.path.join(ws, FACTORY_DIR, name)
+
+
+def find_workspace(start):
+    """Nearest folder at or above `start` that is an onboarded workspace, or None."""
     d = os.path.abspath(start)
     if not os.path.isdir(d):
         d = os.path.dirname(d)
     while True:
-        cand = os.path.join(d, "repos.yaml")
-        if os.path.isfile(cand):
-            return cand
+        if os.path.isfile(factory_file(d, "repos.yaml")):
+            return d
         parent = os.path.dirname(d)
         if parent == d:
             return None
@@ -99,12 +106,11 @@ def default_branches(repo_dir, remote="origin"):
             branches.add(ref[len(remote) + 1:])
     top = _git(repo_dir, "rev-parse", "--show-toplevel")
     top = main_checkout_path(top) if top else top
-    ry = find_repos_yaml(top) if top else None
-    if ry and top:
-        ws = os.path.dirname(ry)
+    ws = find_workspace(top) if top else None
+    if ws:
         rel = os.path.relpath(os.path.realpath(top), os.path.realpath(ws)).split(os.sep)
         try:
-            for repo in yaml_json(ry).get("repos") or []:
+            for repo in yaml_json(factory_file(ws, "repos.yaml")).get("repos") or []:
                 if (len(rel) == 2 and rel[0] == "repos" and repo.get("name") == rel[1]) or \
                         (rel == ["."] and repo.get("path") == "."):
                     branches.update(b for b in (repo.get("branch"), repo.get("release_branch"))

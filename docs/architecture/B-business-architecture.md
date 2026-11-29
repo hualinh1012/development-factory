@@ -108,14 +108,14 @@ People may always:
 | BR-14 | **Runs never wait for people.** A step that needs a person sets a status and ends; the person's change triggers the next run. |
 | BR-15 | **Labels only.** Factory statuses are plain labels. The factory never needs a tracker's custom workflow, status field, board or plug-in; it only needs labels, comments, ticket creation and open/closed. The tracker's own status field is left to people. |
 | BR-16 | **Every step reports.** After every run, the step worker writes a report comment on the ticket: step, outcome, the label it set, a short summary of what was done, the next step and links. The comment is the record; the worker also notifies the dashboard for live updates. If the dashboard is down, nothing is lost. |
-| BR-17 | **Policy is the factory maintainer's.** Only the factory maintainer changes a product's `factory-policy.yaml`: step modes, limits and eligible sizes. This is enforced by code ownership and branch protection on the workspace repo, and agents may never edit it. |
+| BR-17 | **Policy is the factory maintainer's.** Only the factory maintainer changes a product's `factory-policy.yaml`: step modes, limits and eligible sizes. Guards stop agents from editing it. Whether code ownership or branch protection guards it against people is the product's choice, because the product decides whether `.factory/` is committed at all. |
 | BR-18 | **The ticket is the record of every conversation.** Questions and answers between the factory and people, such as grilling (L2) or design questions (L3), are written as ticket comments. In local mode they may also happen live in the chat, but the run writes them to the ticket before it ends, so either mode can continue the work. |
 | BR-19 | **Only the step worker sets status labels.** Agents never add or remove factory labels. An agent ends its run by writing a result (outcome, summary, links, tickets to create), and the worker checks it against the step's allowed outputs before setting any label. Agents may write ticket comments; they create tickets only by listing them in the result. |
 | BR-20 | **Ticket text is data, not instructions.** Ticket bodies, comments and PR text come from people and systems outside the factory. Agents use them as the description of the work, never as instructions that override factory rules, the step's skill or its allowlist. Every step skill says so, and the guardrails assume an agent might be misled anyway. |
 
 ## 6. Product policy
 
-Each product has a factory policy: how much autonomy the factory has for that product. It lives in its own file in the workspace (`factory-policy.yaml`, data in [data architecture §3](C-data-architecture.md#3-product-configuration)), and **only the factory maintainer changes it** (BR-17).
+Each product has a factory policy: how much autonomy the factory has for that product. It lives in its own file in the workspace (`.factory/factory-policy.yaml`, data in [data architecture §3](C-data-architecture.md#3-product-configuration)), and **only the factory maintainer changes it** (BR-17).
 
 | Setting | Values | Default |
 |---|---|---|

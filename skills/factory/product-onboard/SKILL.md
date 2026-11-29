@@ -1,6 +1,6 @@
 ---
 name: product-onboard
-description: "Onboard a product into the factory: turn its code repos into a contract-v2 workspace (repos.yaml, labels, factory policy, CODEOWNERS) that passes the contract check. Use when asked to onboard, add or set up a product."
+description: "Onboard a product into the factory: turn its code repos into a contract-v2 workspace (`.factory/`: repos.yaml, labels, factory policy) that passes the contract check. Use when asked to onboard, add or set up a product."
 ---
 
 # Product onboard
@@ -11,7 +11,7 @@ The person owns everything you create. Anything that reaches outside the local t
 
 ## Inputs
 
-One or more code repos (local paths or git URLs), and the person. A product that already has a workspace (a `repos.yaml` with `contract_version`) skips to step 6 and fixes whatever its check reports.
+One or more code repos (local paths or git URLs), and the person. A product that already has `.factory/` skips to step 6 and fixes whatever its check reports.
 
 ## Process
 
@@ -30,13 +30,13 @@ One or more code repos (local paths or git URLs), and the person. A product that
    - how much agents may touch: infra, CI, content, migrations
 
    Recommend protected paths only after you have the answer to that last question.
-4. **Ask the details** that follow from the operating model: each repo's commands, `protected` and (several repos only) `owns`; the `deploy` fields ([Deploys](#deploys)); the factory maintainer's handle for `CODEOWNERS`; the name if step 1 found a mismatch; anything step 2 couldn't settle. When the product's docs already answered the operating model, ask steps 3 and 4 as one round.
-5. **Write the workspace** for the product's starting shape, on a branch named `factory/onboard` in any repo that already exists:
+4. **Ask the details** that follow from the operating model: each repo's commands, `protected` and (several repos only) `owns`; the `deploy` fields ([Deploys](#deploys)); whether `.factory/` is committed or ignored (their choice; ignored means this machine only); the name if step 1 found a mismatch; anything step 2 couldn't settle. When the product's docs already answered the operating model, ask steps 3 and 4 as one round.
+5. **Write `.factory/`** for the product's starting shape, and nothing outside it. When it will be committed, on a branch named `factory/onboard` in any repo that already exists; when it is ignored, through `.git/info/exclude` unless the person wants it in `.gitignore`:
    - `repos.yaml` (contract v2) from your findings and the answers. Pin `factory_version` to the factory's current tag; if that tag doesn't exist yet, say so in a comment beside it.
-   - `docs/agents/triage-labels.md`: every factory status and size, keeping the tracker's existing label names for the same meanings (the [skeleton's table](../../../templates/workspace-skeleton/docs/agents/triage-labels.md) has the defaults).
-   - `docs/agents/issue-tracker.md`: the read and comment commands for step runs at the top, saying that step runs end with `result.json` and never create, label, assign or close tickets. Move any existing commands that create, label or close under a heading for people and interactive sessions.
-   - `factory-policy.yaml` unchanged from the skeleton (a person merges and deploys), and `CODEOWNERS` with the maintainer's handle. The policy is the maintainer's: record any autonomy the person asks for as an open question for them.
-   - `AGENTS.md`: the product's context and where its docs live, plus a short factory section; `CLAUDE.md` is the single line `@AGENTS.md`.
+   - `labels.md`: every factory status and size, keeping the tracker's existing label names for the same meanings (the [skeleton's table](../../../templates/workspace-skeleton/.factory/labels.md) has the defaults).
+   - `issue-tracker.md`: the commands step runs read tickets with, saying that step runs end with `result.json` and never comment on, create, label, assign or close tickets. An existing `docs/agents/` doc stays the product's.
+   - `factory-policy.yaml` unchanged from the skeleton (a person merges and deploys). The policy is the maintainer's: record any autonomy the person asks for as an open question for them.
+   - `AGENTS.md`: where the product's own docs live, and any tightened rules. The product's `AGENTS.md` and `CLAUDE.md` stay as they are.
    - `core.hooksPath` set to the factory's `githooks/` in every code repo.
 6. **Run what you configured.** Done means all of these pass and `git status` shows only your files:
    - `source bin/lib/contract.sh && validate_workspace products/<product>` from the factory root, under both zsh and bash, printing nothing
@@ -44,9 +44,9 @@ One or more code repos (local paths or git URLs), and the person. A product that
    - `deploy.verify`, once against the live product and once against a failing case (for example the same query on a failed run), so you've seen it go both ways
 7. **Labels.** With a `github` tracker, show the person the labels the tracker lacks and ask before creating any. On their yes, run `trackers/github/adapter --workspace products/<product> ensure-labels`, then count the tracker's labels again to report what changed.
 8. **Hand over.**
-   - Commit with hooks on: on `factory/onboard`, or on the default branch of a workspace you created.
+   - When `.factory/` is committed, commit with hooks on: on `factory/onboard`, or on the default branch of a workspace you created.
    - On the person's yes, push and open a PR. When SSH has no key, push once over HTTPS with `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push <https-url> factory/onboard`, leaving the remote as it is.
-   - End with a checklist of what only the person can do: merge the PR (or create the workspace's remote and push it), protect `factory-policy.yaml` with branch protection, and, with a `release_branch`: create `branch` from it, require PRs on both, set `target-branch: <branch>` in `.github/dependabot.yml` so dependency PRs don't land on the release branch, and point `deploy.verify` at the release branch, set `FACTORY_SIGNING_KEY` where steps will run, and file human tickets for any CI or deploy work agents may not do. Add anything step 6 noted.
+   - End with a checklist of what only the person can do: merge the PR (or create the workspace's remote and push it), decide whether to protect `.factory/` with `CODEOWNERS` and branch protection, and, with a `release_branch`: create `branch` from it, require PRs on both, set `target-branch: <branch>` in `.github/dependabot.yml` so dependency PRs don't land on the release branch, and point `deploy.verify` at the release branch, set `FACTORY_SIGNING_KEY` where steps will run, and file human tickets for any CI or deploy work agents may not do. Add anything step 6 noted.
    - Point at `product-grill`.
 
 ## Starting shapes
@@ -55,10 +55,8 @@ One or more code repos (local paths or git URLs), and the person. A product that
 |---|---|---|
 | Empty | No folder yet, or only code repo URLs | Build it in `products/<product>/` from [the workspace skeleton](../../../templates/workspace-skeleton/): `git init`, then clone each code repo into `repos/<name>` (a local path clones from that path) |
 | Single repo | One code repo, which the person makes its own workspace ([single-repo products](../../../contract/workspace-contract.md#single-repo-products)) | In the repo, with `path: .` in its `repos` entry and no `repos/` folder |
-| Code repo in the product folder | `products/<product>/` holds the product's code, with no `repos.yaml` | Build the workspace in a new folder beside it. Ask before moving the code into `repos/<repo>` and the workspace into its place; until they agree, leave both where they are |
-| Existing workspace | A docs repo with its code repos under `repos/`, but no `repos.yaml` | In that repo, keeping its docs, and its `.gitignore` if it already ignores `/repos/*` |
-
-A repo with `CLAUDE.md` and no `AGENTS.md`: `git mv CLAUDE.md AGENTS.md`, keeping the content and history, then write `@AGENTS.md` as the new `CLAUDE.md`. Area `CLAUDE.md` files in subfolders stay where they are.
+| Code repo in the product folder | `products/<product>/` holds the product's code, with no `.factory/` | Build the workspace in a new folder beside it. Ask before moving the code into `repos/<repo>` and the workspace into its place; until they agree, leave both where they are |
+| Existing workspace | A docs repo with its code repos under `repos/`, but no `.factory/` | In that repo, beside its docs |
 
 ## What each field changes
 
@@ -72,7 +70,7 @@ Say this to the person in their words when you ask:
 | `branch` | Where agents branch from, which branch their PRs target, and what L8 merges into and L9 tests |
 | `release_branch` | Batched releases only: the branch the product deploys from. Only a person reaches it, by merging `branch` into it |
 | `owns` | Which repo triage sends a ticket to. Irrelevant with one repo; skip it |
-| `protected` | Paths agents can never edit, even when a ticket asks for it: a ticket that needs them goes to `ready-for-human`. CI config and the workspace files are already protected for every product |
+| `protected` | Paths agents can never edit, even when a ticket asks for it: a ticket that needs them goes to `ready-for-human`. CI config and `.factory/` are already protected for every product |
 | `deploy.command` | The factory deploys a batch itself, only under a `factory` policy for L10 |
 | `deploy.verify` | After a ticket is `deployed` (by the factory or by a person), L10 runs it: pass → `done`; fail → `rollback` if set, an incident ticket and `deploy-failed`. Without it, every deployed ticket ends in `needs-human` |
 | `deploy.rollback` | Run when verify fails |

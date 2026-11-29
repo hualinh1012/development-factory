@@ -17,11 +17,35 @@ class ConfigError(Exception):
     pass
 
 
+def _guards():
+    """guards/lib/common.py: the one implementation of globs and of where workspace files live."""
+    lib = os.path.join(FACTORY, "guards", "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import common
+    return common
+
+
 def glob_match(relpath, globs):
-    """The guards' glob semantics (one implementation, in guards/lib/common.py)."""
-    sys.path.insert(0, os.path.join(FACTORY, "guards", "lib"))
-    from common import glob_match as gm  # noqa: E402
-    return gm(relpath, globs)
+    return _guards().glob_match(relpath, globs)
+
+
+def factory_file(ws, name):
+    return _guards().factory_file(ws, name)
+
+
+def find_workspace(start):
+    return _guards().find_workspace(os.path.realpath(start))
+
+
+def onboarded(ws):
+    return os.path.isfile(factory_file(ws, "repos.yaml"))
+
+
+def product_names():
+    """The onboarded products on this machine: folders under products/ that have .factory/repos.yaml."""
+    d = products_dir()
+    return sorted(n for n in os.listdir(d) if onboarded(os.path.join(d, n))) if os.path.isdir(d) else []
 
 
 def load_yaml(path):
@@ -96,25 +120,31 @@ def parse_labels_doc(text):
 class Workspace:
     def __init__(self, path):
         self.path = os.path.realpath(path)
-        self.repos_yaml = load_yaml(os.path.join(self.path, "repos.yaml"))
+        self.repos_yaml = load_yaml(factory_file(self.path, "repos.yaml"))
         self.name = os.path.basename(self.path)
         self.product = self.repos_yaml.get("product") or self.name
         agents = self.repos_yaml.get("agents") or {}
-        self.labels_doc = os.path.join(self.path, agents.get("labels") or "docs/agents/triage-labels.md")
-        self.tracker_doc = os.path.join(self.path, agents.get("issue_tracker") or "docs/agents/issue-tracker.md")
+        self.labels_doc = self._doc(agents.get("labels"), "labels.md")
+        self.tracker_doc = self._doc(agents.get("issue_tracker"), "issue-tracker.md")
         text = open(self.labels_doc).read() if os.path.isfile(self.labels_doc) else ""
         self.labels, self.mapped = parse_labels_doc(text)
         self.status_of_label = {v: k for k, v in self.labels.items() if not k.startswith("size:")}
         self.size_of_label = {v: k[5:] for k, v in self.labels.items() if k.startswith("size:")}
-        pol_path = os.path.join(self.path, "factory-policy.yaml")
+        pol_path = factory_file(self.path, "factory-policy.yaml")
         self.policy_raw = load_yaml(pol_path) if os.path.isfile(pol_path) else {}
         self.policy = Policy(self.policy_raw)
+
+    def _doc(self, override, default):
+        """A doc's path: `agents.*` in repos.yaml, relative to the workspace root, else in .factory/."""
+        return os.path.join(self.path, override) if override else factory_file(self.path, default)
 
     @classmethod
     def for_product(cls, product):
         p = os.path.join(products_dir(), product)
-        if not os.path.isfile(os.path.join(p, "repos.yaml")):
+        if not os.path.isdir(p):
             raise ConfigError(f"no workspace at {p} (run bin/bootstrap.sh first)")
+        if not onboarded(p):
+            raise ConfigError(f"product '{product}' is not onboarded: {p} has no .factory/ (use the product-onboard skill)")
         return cls(p)
 
     @property

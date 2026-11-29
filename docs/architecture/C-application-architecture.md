@@ -28,7 +28,7 @@ flowchart TB
     UI[Web UI]
   end
   subgraph Product workspace
-    CFG[repos.yaml + factory-policy.yaml]
+    CFG[.factory/]
     DOCS[AGENTS.md, tracker + label docs]
   end
   TR[(Ticket tracker)]
@@ -70,7 +70,7 @@ flowchart TB
 | **Skills** (`skills/<group>/`, discovered through `.agents/skills/`) | The instructions for each step's judgement work, and the product skills that prepare a product for the pipeline. Grouped by origin: `factory` (ours) and one folder per upstream |
 | **Guards + git hooks** (`guards/`, `githooks/`) | Mechanical guardrails for every agent |
 | **Bootstrap** (`bin/bootstrap.sh`) | Build or update a product tree on any machine or runner |
-| **Contract validator** (`bin/lib/contract.sh`) | Check a workspace provides what the factory needs, including that `factory-policy.yaml` is owned by the factory maintainer in `CODEOWNERS` |
+| **Contract validator** (`bin/lib/contract.sh`) | Check a workspace provides what the factory needs, and that the product is onboarded (has `.factory/`) |
 | **Skill sync** (`bin/sync-upstream-skills`) | Bring upstream skill changes into the factory's own copies |
 | **Run log** (`runs/*.jsonl`) | One record per run; the local fallback when the dashboard can't be reached |
 | **Factory dashboard** (`dashboard/`) | One small monolithic Python app for all products, with **no database**: it rebuilds its view from the trackers and is kept live by notifications from step workers |

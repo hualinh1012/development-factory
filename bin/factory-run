@@ -47,10 +47,13 @@ fi
 PRODUCT="${TARGET%%/*}"
 REPO=""; [[ "$TARGET" == */* ]] && REPO="${TARGET#*/}"
 WS="$PRODUCTS/$PRODUCT"
-[[ -f "$WS/repos.yaml" ]] || { echo "no workspace at $WS (run bin/bootstrap.sh first)" >&2; exit 1; }
+source "$FACTORY/bin/lib/contract.sh"
+[[ -d "$WS" ]] || { echo "no workspace at $WS (run bin/bootstrap.sh first)" >&2; exit 1; }
+REPOS_YAML="$(factory_file "$WS" repos.yaml)"
+[[ -f "$REPOS_YAML" ]] || { echo "product '$PRODUCT' is not onboarded: $WS has no .factory/ (use the product-onboard skill)" >&2; exit 1; }
 DIR="$WS"
 # a repo with `path: .` is the workspace itself (single-repo product)
-if [[ -n "$REPO" && "$(yq ".repos[] | select(.name == \"$REPO\") | .path // \"\"" "$WS/repos.yaml")" != "." ]]; then
+if [[ -n "$REPO" && "$(yq ".repos[] | select(.name == \"$REPO\") | .path // \"\"" "$REPOS_YAML")" != "." ]]; then
   DIR="$WS/repos/$REPO"
 fi
 # a claimed run has its own checkout; the worker recorded it (worker.py, _checkout)
@@ -87,7 +90,7 @@ if [[ -n "$STEP" ]]; then
   while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done < <(jq -r '.commands[]?' <<<"$STEP_JSON")
   if [[ "$(jq -r '.repo_commands // false' <<<"$STEP_JSON")" == true && -n "$REPO" ]]; then
     while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
-      < <(yq ".repos[] | select(.name == \"$REPO\") | .commands // {} | .[]" "$WS/repos.yaml")
+      < <(yq ".repos[] | select(.name == \"$REPO\") | .commands // {} | .[]" "$REPOS_YAML")
   fi
   TIMEOUT_S="${FACTORY_TIMEOUT_S:-$(( $(jq -r '.timeout_min' <<<"$STEP_JSON") * 60 ))}"
   [[ -n "$RUN" ]] || RUN="r-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
@@ -99,7 +102,6 @@ STEP_EDIT=false
 [[ -n "$STEP_JSON" ]] && STEP_EDIT="$(jq -r '.edit // false' <<<"$STEP_JSON")"
 
 # --- context file: the three layers, contract docs, skills
-source "$FACTORY/bin/lib/contract.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-run.XXXXXX")"
 [[ "${FACTORY_KEEP_CTX:-0}" == 1 ]] || trap 'rm -rf "$TMP"' EXIT
 CTX="$TMP/context.md"
@@ -109,10 +111,11 @@ CTX="$TMP/context.md"
   echo "You are working inside a factory product tree. Read these files before acting, in this order (later layers may only tighten earlier ones):"
   echo
   echo "1. Factory layer rules: $FACTORY/AGENTS.md"
-  echo "2. Workspace layer context: $WS/AGENTS.md"
+  echo "2. Workspace layer context: $(factory_file "$WS" AGENTS.md)"
+  [[ -f "$WS/AGENTS.md" ]] && echo "   and the product's own: $WS/AGENTS.md"
   echo "3. Issue tracker how-to: $WS/$(contract_path "$WS" issue_tracker)"
   echo "4. Status labels: $WS/$(contract_path "$WS" labels)"
-  echo "5. Repo facts: $WS/repos.yaml"
+  echo "5. Repo facts: $REPOS_YAML"
   [[ -n "$REPO" ]] && echo "6. The repo's own AGENTS.md (if any): $DIR/AGENTS.md"
   echo
   echo "Factory skills are in $FACTORY/.agents/skills/<name>/SKILL.md."

@@ -307,7 +307,7 @@ _origin() {
 
 test_l9_tests_the_base_branch_in_a_clean_worktree() {
   _setup; _origin
-  yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/repos.yaml"
+  yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/.factory/repos.yaml"
   local id; id="$(_new t)"; _set "$id" ready-to-test
   assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
   assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "main@${BASE_SHA:0:7}"
@@ -365,7 +365,7 @@ test_unreadable_threads_release_the_run() {
 
 test_guards_apply_in_run_worktrees() {
   _setup; _origin
-  yq -i '.repos[0].protected = ["infra/**"]' "$WS/repos.yaml"
+  yq -i '.repos[0].protected = ["infra/**"]' "$WS/.factory/repos.yaml"
   local id; id="$(_new t)"; _set "$id" planned
   local f; f="$("$STEP" claim L4 sample | jq -r .folder)"
   local G="$FACTORY_ROOT/guards"; mkdir -p "$f/infra"
@@ -374,7 +374,7 @@ test_guards_apply_in_run_worktrees() {
   FACTORY_RUN=1 assert_exit 0 "$G/check-protected-path" "$f/src/a.ts"
   # the same inside a hook, where git exports GIT_DIR
   ( cd "$f" && GIT_DIR="$(git rev-parse --git-dir)" assert_exit 2 "$G/check-protected-path" "$f/infra/main.tf" )
-  yq -i '.repos[0].release_branch = "rel"' "$WS/repos.yaml"
+  yq -i '.repos[0].release_branch = "rel"' "$WS/.factory/repos.yaml"
   ( cd "$f" && assert_exit 2 "$G/check-git-command" "git push origin HEAD:refs/heads/rel" )
   ( cd "$f" && assert_exit 0 "$G/check-git-command" "git push origin HEAD:refs/heads/factory/1-x" )
 }
@@ -384,7 +384,7 @@ test_l9_pass_and_fail() {
   local id; id="$(_new t)"; _set "$id" ready-to-test
   _ticket_json "$id" '.comments += [{"id":"90","body":"<!-- factory:report {\"repo\":\"api\",\"run\":\"r\",\"step\":\"L2\"} -->","author":"f","created_at":"2026-01-01T00:00:00Z"}]'
   assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
-  yq -i '.repos[0].commands.e2e = "echo boom; exit 1"' "$WS/repos.yaml"
+  yq -i '.repos[0].commands.e2e = "echo boom; exit 1"' "$WS/.factory/repos.yaml"
   _set "$id" ready-to-test
   assert_eq test-failed "$("$STEP" L9 sample | jq -r .label)"
   assert_eq 1 "$("${A[@]}" list --status none | jq length)"
@@ -392,7 +392,7 @@ test_l9_pass_and_fail() {
 
 test_l10_human_policy_then_verify() {
   _setup
-  yq -i '.deploy = {"command": "true", "verify": "true"}' "$WS/repos.yaml"
+  yq -i '.deploy = {"command": "true", "verify": "true"}' "$WS/.factory/repos.yaml"
   local a b; a="$(_new a)"; b="$(_new b)"; _set "$a" ready-to-deploy; _set "$b" ready-to-deploy
   assert_eq '["1","2"]' "$("$STEP" L10 sample | jq -c .to_human)"
   assert_eq awaiting-deploy "$(_status "$a")"
@@ -403,7 +403,7 @@ test_l10_human_policy_then_verify() {
 
 test_l10_factory_batch_and_rollback() {
   POLICY=$'policy_version: 1\nsteps:\n  L10: {mode: factory}' _setup
-  yq -i ".deploy = {\"command\": \"echo d >> $T/deploys\", \"verify\": \"false\", \"rollback\": \"echo r >> $T/rollbacks\"}" "$WS/repos.yaml"
+  yq -i ".deploy = {\"command\": \"echo d >> $T/deploys\", \"verify\": \"false\", \"rollback\": \"echo r >> $T/rollbacks\"}" "$WS/.factory/repos.yaml"
   local a b; a="$(_new a)"; b="$(_new b)"; _set "$a" ready-to-deploy; _set "$b" ready-to-deploy
   local out; out="$("$STEP" L10 sample)"
   assert_eq 1 "$(wc -l < "$T/deploys" | tr -d ' ')"    # one deploy for the batch

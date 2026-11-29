@@ -1,19 +1,18 @@
 # Workspace contract (v2)
 
-Every product workspace provides these files. The factory reads them instead of hard-coding anything about a product. `bin/bootstrap.sh` refuses to build a product tree whose workspace does not satisfy the contract.
+Everything the factory needs to know about a product lives in one folder, `.factory/`, in the workspace root. The factory reads it instead of hard-coding anything about a product. **A product without `.factory/` is not onboarded**: every command says so and leaves it alone.
 
-| Path (from workspace root) | Purpose |
+| Path | Purpose |
 |---|---|
-| `repos.yaml` | Machine-readable product facts (schema below) |
-| `factory-policy.yaml` | v2: the factory's autonomy for this product. Owned by the factory maintainer only |
-| `CODEOWNERS` (root, `.github/` or `docs/`) | v2: names the factory maintainer for `/factory-policy.yaml` |
-| `AGENTS.md` | Product context and conventions; may tighten factory rules |
-| `CLAUDE.md` | One line: `@AGENTS.md` |
-| `docs/agents/issue-tracker.md` | How to read, list, create, label and comment on tickets in this product's tracker |
-| `docs/agents/triage-labels.md` | Which label string this product uses for each factory status (table below) |
-| `.gitignore` | Must ignore `/repos/*` (the cloned code repos), keeping `repos/README.md`, `AGENTS.md` and `CLAUDE.md` |
+| `.factory/repos.yaml` | Machine-readable product facts (schema below) |
+| `.factory/factory-policy.yaml` | v2: the factory's autonomy for this product. The factory maintainer's only |
+| `.factory/AGENTS.md` | What agents need to know about the product, or where its docs say it; may tighten factory rules |
+| `.factory/issue-tracker.md` | How to read, list and label tickets in this product's tracker |
+| `.factory/labels.md` | Which label string this product uses for each factory status (table below) |
 
-Contract v1 (no `tracker`, no policy) is still accepted by `bin/bootstrap.sh` and `bin/factory-run`; the pull pipeline (step worker, supervisor, dashboard) needs v2. The two `docs/agents/` paths can be moved with `agents.issue_tracker` and `agents.labels` in `repos.yaml`. Everything else (architecture, ADRs, specs, glossary) is found through the workspace `AGENTS.md`, not through fixed paths.
+The product needs nothing about the factory outside that folder, and it decides whether to commit `.factory/` or ignore it. The factory never checks which. Runs read the folder from the product's main checkout, so an ignored one works in run worktrees too; a fresh clone of a product that ignores it (an automation runner, another machine) is simply not onboarded there. The product's own `AGENTS.md`, `CODEOWNERS`, docs and `docs/product/` (brief, baseline, target, roadmap) stay where they are and belong to the product.
+
+`contract_version` is the schema of `repos.yaml`. Contract v1 (no `tracker`, no policy) is still accepted by `bin/bootstrap.sh` and `bin/factory-run`; the pull pipeline (step worker, supervisor, dashboard) needs v2. The two docs can live elsewhere with `agents.issue_tracker` and `agents.labels` in `repos.yaml` (relative to the workspace root).
 
 ## `repos.yaml`
 
@@ -29,8 +28,8 @@ deploy:                        # v2, optional: product-level deploy, verificatio
   verify: "make smoke ENV=prod"
   rollback: "make rollback ENV=prod"
 agents:                        # optional path overrides
-  issue_tracker: docs/agents/issue-tracker.md
-  labels: docs/agents/triage-labels.md
+  issue_tracker: docs/agents/issue-tracker.md   # default: .factory/issue-tracker.md
+  labels: docs/agents/triage-labels.md          # default: .factory/labels.md
 protected:                     # optional; globs agents may not edit in any repo (added to the factory's CI defaults)
   - "**/migrations/**"
 repos:                         # required; at least one
@@ -57,17 +56,17 @@ A product that deploys in batches sets `release_branch` too (for example `branch
 
 ## Single-repo products
 
-A small product can skip the separate workspace: the code repo carries the workspace files itself (`repos.yaml`, `factory-policy.yaml`, `CODEOWNERS`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`) and its one `repos` entry has `path: .`. It must be the only repo, and it needs no `repos/` folder. Bootstrap installs the factory git hooks in it, and runs work in its root. The workspace guardrail files are then off-limits to agents inside the code repo too, as are `.github/**` and `.gitignore`.
+A small product can skip the separate workspace: the code repo has the `.factory/` folder itself, and its one `repos` entry has `path: .`. It must be the only repo, and it needs no `repos/` folder. Bootstrap installs the factory git hooks in it, and runs work in its root. The workspace guardrail files are then off-limits to agents inside the code repo too, as are `.github/**` and `.gitignore`.
 
 ## Status labels
 
-The labels doc maps every factory status to a label string in the product's tracker, as table rows of the form `` | `status` | `label` | ``. In v2 all 31 statuses in the [state machine](../workflows/state-machine.md) must be mapped, plus the sizes; the [skeleton's labels doc](../templates/workspace-skeleton/docs/agents/triage-labels.md) is a complete example with the factory defaults (each status's own name, except `triage` → `needs-triage`; sizes `size:XS` … `size:L`). Create the labels with `trackers/<type>/adapter --workspace <dir> ensure-labels`.
+The labels doc maps every factory status to a label string in the product's tracker, as table rows of the form `` | `status` | `label` | ``. In v2 all 31 statuses in the [state machine](../workflows/state-machine.md) must be mapped, plus the sizes; the [skeleton's labels doc](../templates/workspace-skeleton/.factory/labels.md) is a complete example with the factory defaults (each status's own name, except `triage` → `needs-triage`; sizes `size:XS` … `size:L`). Create the labels with `trackers/<type>/adapter --workspace <dir> ensure-labels`.
 
 Status labels are exclusive, and only the factory's step worker sets them.
 
 ## `factory-policy.yaml`
 
-How much autonomy the factory has for this product ([business architecture §6](../docs/architecture/B-business-architecture.md#6-product-policy)). Only the factory maintainer changes it (BR-17): `CODEOWNERS` names them, branch protection requires their review, and agents can never edit it.
+How much autonomy the factory has for this product ([business architecture §6](../docs/architecture/B-business-architecture.md#6-product-policy)). Only the factory maintainer changes it (BR-17), and agents can never edit it. A product that commits `.factory/` can add a `CODEOWNERS` line and branch protection for it; the factory doesn't require them.
 
 ```yaml
 policy_version: 1
@@ -85,8 +84,20 @@ models:                        # optional per-step model overrides
 
 ## Setting up a new product
 
-Copy [`templates/workspace-skeleton/`](../templates/workspace-skeleton/) into a new repo, or run the `setup-matt-pocock-skills` skill in it, then fill in `repos.yaml`. Build the tree with `bin/bootstrap.sh <workspace-url>`.
+Run the `product-onboard` skill, or copy [`.factory/` from the skeleton](../templates/workspace-skeleton/) into the workspace root and fill in `repos.yaml`. Build the tree with `bin/bootstrap.sh <workspace-url>`; it keeps the cloned `repos/` out of the workspace's git through `.git/info/exclude`.
+
+## Moving a workspace to `.factory/`
+
+Workspaces set up before this layout have these files in the root and `docs/agents/`. From the workspace root, on a branch:
+
+```bash
+mkdir .factory && git mv repos.yaml factory-policy.yaml .factory/
+git mv docs/agents/issue-tracker.md .factory/issue-tracker.md
+git mv docs/agents/triage-labels.md .factory/labels.md
+```
+
+Then write `.factory/AGENTS.md` from the factory section of the product's `AGENTS.md`, take that section and the `/factory-policy.yaml` line in `CODEOWNERS` out, and drop `agents:` from `repos.yaml` if it named the old paths. Keep a doc under `docs/agents/` when the product's own skills use it, and point `agents.*` at it. Check it with `validate_workspace`.
 
 ## Guardrail files
 
-During agent runs started by `bin/factory-run`, agents may not edit the files that configure their own guardrails: the workspace's `repos.yaml`, `factory-policy.yaml`, `CODEOWNERS`, `.github/**`, `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `docs/agents/**`, anything in the factory, or the CI configuration of any product repo (`.github/workflows/**` and the other CI files listed in `guards/check-protected-path`). Humans change those through normal PRs.
+During agent runs started by `bin/factory-run`, agents may not edit `.factory/**`, the files that steer agents or reviews (`AGENTS.md`, `CLAUDE.md`, `docs/agents/**`, `CODEOWNERS`, `.github/**`, `.gitignore`) in the workspace, anything in the factory, or the CI configuration of any product repo (`.github/workflows/**` and the other CI files listed in `guards/check-protected-path`). Humans change those through normal PRs.

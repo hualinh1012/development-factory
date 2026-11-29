@@ -53,10 +53,7 @@ class View:
     def product_names(self):
         if self.only:
             return list(self.only)
-        d = config.products_dir()
-        if not os.path.isdir(d):
-            return []
-        return sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n, "repos.yaml")))
+        return config.product_names()
 
     def sync(self, full=False):
         for p in self.product_names():

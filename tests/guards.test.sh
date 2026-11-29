@@ -64,7 +64,7 @@ test_deny_reason_on_stderr() {
 _ws_with_protection() {
   WS="$(mktmp)/ws"
   make_workspace "$WS" '[{"name":"api","url":"file:///x/api.git","branch":"main","protected":["internal/wallet/**"]},{"name":"web","url":"file:///x/web.git","branch":"main"}]'
-  yq -i '.protected = ["**/migrations/**"]' "$WS/repos.yaml"
+  yq -i '.protected = ["**/migrations/**"]' "$WS/.factory/repos.yaml"
   mkdir -p "$WS/repos/api/db/migrations" "$WS/repos/api/internal/wallet" "$WS/repos/web/internal/wallet"
 }
 

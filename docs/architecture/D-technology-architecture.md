@@ -98,10 +98,10 @@ Agents never act under a person's account. Every factory change is attributable 
 |---|---|---|
 | 1. Git hooks | `core.hooksPath` → factory `githooks/`, set by bootstrap | Secrets, protected paths, pushes to the default branch, force pushes. Every agent and every person |
 | 2. Agent adapters | Claude Code PreToolUse hooks + `dontAsk` permission mode + per-step allowlists; Codex sandbox modes | Command-level checks before execution |
-| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory, the workspace contract files and `factory-policy.yaml`; `.github/workflows/**` and other CI config are protected in every product by default | An agent can't change its own rules or the CI that checks it |
+| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory, the workspace's `.factory/`; `.github/workflows/**` and other CI config are protected in every product by default | An agent can't change its own rules or the CI that checks it |
 | 4. Untrusted input | Ticket and PR text is data, never instructions ([BR-20](B-business-architecture.md#5-business-rules)); agents can't set labels ([BR-19](B-business-architecture.md#5-business-rules)); short-lived, step-scoped tokens; no App key or deploy credentials in the agent's environment | A ticket written to steer an agent (prompt injection) gets at most what one step's allowlist and token permit, and can't skip review or touch CI |
 | 5. Server side | Branch protection on the default branch: PR and green CI required; required approvals only for products with more than one person ([D14](A-vision.md#10-decisions)) | Anything that gets past layers 1–4 |
-| 6. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer (CODEOWNERS + branch protection) | How much autonomy a product allows |
+| 6. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer; the product decides how it is guarded against people | How much autonomy a product allows |
 
 Layer 5 is required before any product switches L8 to `factory`.
 

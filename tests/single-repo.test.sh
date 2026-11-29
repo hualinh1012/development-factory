@@ -20,10 +20,10 @@ test_single_repo_passes_contract() {
 
 test_single_repo_must_be_alone_and_dot_only() {
   local d; d="$(mktmp)/site"; _single "$d"
-  yq -i '.repos += [{"name":"other","url":"file:///y","branch":"main"}]' "$d/repos.yaml"
+  yq -i '.repos += [{"name":"other","url":"file:///y","branch":"main"}]' "$d/.factory/repos.yaml"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
   assert_contains "$(validate_workspace "$d")" "must be the only repo"
-  yq -i 'del(.repos[1]) | .repos[0].path = "sub"' "$d/repos.yaml"
+  yq -i 'del(.repos[1]) | .repos[0].path = "sub"' "$d/.factory/repos.yaml"
   assert_contains "$(validate_workspace "$d")" "may only be '.'"
 }
 
@@ -31,7 +31,7 @@ test_single_repo_guards() {
   local d; d="$(mktmp)/site"; _single "$d"
   assert_exit 2 "$G/check-protected-path" "$d/infra/main.tf"                       # repo protected glob, for everyone
   assert_exit 0 "$G/check-protected-path" "$d/src/a.ts"
-  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$d/factory-policy.yaml"
+  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$d/.factory/factory-policy.yaml"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$d/.github/workflows/ci.yml"
   FACTORY_RUN=1 assert_exit 0 "$G/check-protected-path" "$d/src/a.ts"
 }
@@ -70,14 +70,14 @@ test_single_repo_bootstrap() {
   _single "$t/src/site"
   git clone -q --bare "$t/src/site" "$t/site.git"
   "$FACTORY_ROOT/bin/bootstrap.sh" "$t/site.git" --products-dir "$t/products" >/dev/null
-  assert_file "$t/products/site/repos.yaml"
+  assert_file "$t/products/site/.factory/repos.yaml"
   [[ ! -e "$t/products/site/repos/site" ]] || _fail "single repo cloned into repos/"
   assert_eq "$FACTORY_ROOT/githooks" "$(git -C "$t/products/site" config core.hooksPath)"
 }
 
 test_single_repo_release_branch_guarded_with_branch() {
   local d; d="$(mktmp)/site"; _single "$d"
-  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/repos.yaml"
+  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/.factory/repos.yaml"
   assert_eq $'develop\nmain' "$("$G/default-branch" --remote "file:///x" "$d")"
   ( cd "$d" && "$G/check-git-command" "git push origin develop" ) && _fail "push to develop allowed"
   ( cd "$d" && "$G/check-git-command" "git push origin main" ) && _fail "push to main allowed"
@@ -87,10 +87,10 @@ test_single_repo_release_branch_guarded_with_branch() {
 test_single_repo_release_branch_contract() {
   local d; d="$(mktmp)/site"; _single "$d"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
-  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/repos.yaml"
+  yq -i '.repos[0].branch = "develop" | .repos[0].release_branch = "main"' "$d/.factory/repos.yaml"
   assert_exit 0 validate_workspace "$d"
-  yq -i '.repos[0].release_branch = "develop"' "$d/repos.yaml"
+  yq -i '.repos[0].release_branch = "develop"' "$d/.factory/repos.yaml"
   assert_contains "$(validate_workspace "$d")" "release_branch must differ from branch"
-  yq -i '.repos[0].release_branch = ""' "$d/repos.yaml"
+  yq -i '.repos[0].release_branch = ""' "$d/.factory/repos.yaml"
   assert_contains "$(validate_workspace "$d")" "release_branch is empty"
 }

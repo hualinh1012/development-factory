@@ -14,6 +14,6 @@ test_make_repo_has_commit() {
 test_make_workspace_writes_repos_yaml() {
   local d; d="$(mktmp)/ws"
   make_workspace "$d" '[{"name":"api","url":"file:///nowhere/api.git","branch":"main"}]'
-  assert_eq "1" "$(yq '.contract_version' "$d/repos.yaml")"
-  assert_eq "api" "$(yq '.repos[0].name' "$d/repos.yaml")"
+  assert_eq "1" "$(yq '.contract_version' "$d/.factory/repos.yaml")"
+  assert_eq "api" "$(yq '.repos[0].name' "$d/.factory/repos.yaml")"
 }

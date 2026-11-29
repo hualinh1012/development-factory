@@ -24,7 +24,7 @@ test_agents_cannot_change_labels_or_close() {
 
 test_policy_and_ci_protected_in_runs() {
   _ws
-  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/factory-policy.yaml"
+  FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/.factory/factory-policy.yaml"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/CODEOWNERS"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/repos/api/.github/workflows/ci.yml"
   FACTORY_RUN=1 assert_exit 2 "$G/check-protected-path" "$WS/repos/api/.gitlab-ci.yml"
@@ -57,17 +57,15 @@ test_v2_workspace_valid() {
 
 test_v2_requires_tracker_policy_owner_and_all_labels() {
   _ws
-  yq -i 'del(.tracker)' "$WS/repos.yaml"
-  rm "$WS/CODEOWNERS"
-  printf '| `triage` | `needs-triage` |\n' > "$WS/docs/agents/triage-labels.md"
+  yq -i 'del(.tracker)' "$WS/.factory/repos.yaml"
+  printf '| `triage` | `needs-triage` |\n' > "$WS/.factory/labels.md"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
   local out rc=0; out="$(validate_workspace "$WS")" || rc=$?
   assert_eq 1 "$rc"
   assert_contains "$out" "tracker.type is required"
-  assert_contains "$out" "CODEOWNERS must name the factory maintainer"
   assert_contains "$out" "does not map status awaiting-merge"
-  rm "$WS/factory-policy.yaml"
-  assert_contains "$(validate_workspace "$WS")" "missing: factory-policy.yaml"
+  rm "$WS/.factory/factory-policy.yaml"
+  assert_contains "$(validate_workspace "$WS")" "missing: .factory/factory-policy.yaml"
 }
 
 test_v1_still_accepted() {
@@ -163,7 +161,7 @@ test_ops_render_workflows() {
 test_contract_check_works_when_sourced_from_zsh() {
   command -v zsh >/dev/null || return 0
   _ws
-  sed_i '/`merging`/d' "$WS/docs/agents/triage-labels.md"
+  sed_i '/`merging`/d' "$WS/.factory/labels.md"
   local out; out="$(cd "$FACTORY_ROOT" && zsh -c "source bin/lib/contract.sh; validate_workspace '$WS'")" || true
   assert_contains "$out" "does not map status merging"
 }

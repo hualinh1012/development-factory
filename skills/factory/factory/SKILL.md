@@ -7,7 +7,7 @@ description: "Local conductor for the factory pipeline: show a product's pipelin
 
 You drive the factory's ten-step pipeline from this chat (local mode, [D §2.2](../../../docs/architecture/D-technology-architecture.md#22-local-mode-chat-or-cli-with-sub-agents)). You **dispatch**; sub-agents do the step work. Your own context holds the pipeline state and nothing else: no ticket bodies, no code.
 
-Commands below run from the factory root. Products are the folders under `products/` with a contract-v2 `repos.yaml`.
+Commands below run from the factory root. Products are the folders under `products/` with a `.factory/` (contract v2).
 
 ## Show the pipeline
 

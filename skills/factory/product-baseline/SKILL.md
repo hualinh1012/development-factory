@@ -11,7 +11,7 @@ Third product skill: `product-onboard` → `product-grill` → **baseline** → 
 
 The baseline is a [versioned documents](../../../skills/_shared/versioned-documents.md); each run writes its next version.
 
-1. **Load** the workspace `AGENTS.md`, `repos.yaml`, the brief's current accepted version if there is one, the baseline's current version if there is one, and every repo's README and docs.
+1. **Load** the workspace's `.factory/AGENTS.md` and `AGENTS.md`, `.factory/repos.yaml`, the brief's current accepted version if there is one, the baseline's current version if there is one, and every repo's README and docs.
 2. **Investigate each repo** (one sub-agent per repo when there are several, each with a fresh context and this section list). Every claim carries evidence: a file path with line, a command and its output, or "not found".
    - **Purpose and boundaries**: what it does, what it owns, who calls it.
    - **Structure**: main modules and how they depend on each other.

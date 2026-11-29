@@ -15,11 +15,11 @@ What information the factory uses, which system owns each piece, and the formats
 | **Technical design** for a ticket | Ticket tracker (a design comment), or a design doc in the repo when large | L3 | L4, L5 |
 | **Branch, commits, PR, review** | Git host | L3, L4, L6, L5, people | L5–L9 |
 | **CI check results** | Git host / CI | CI | L8, L9 |
-| **Product configuration**: tracker, repos, protected paths, deploy commands | Workspace `repos.yaml` | Product owner (by PR) | All components |
-| **Product factory policy**: step modes, limits, eligible sizes | Workspace `factory-policy.yaml` | Factory maintainer only (by PR; code owner) | All components |
+| **Product configuration**: tracker, repos, protected paths, deploy commands | Workspace `.factory/repos.yaml` | Product owner (by PR) | All components |
+| **Product factory policy**: step modes, limits, eligible sizes | Workspace `.factory/factory-policy.yaml` | Factory maintainer only | All components |
 | **Conversations** with people (grilling, design questions) | Ticket comments, in both run modes | L2, L3, people | All steps, dashboard |
 | **Product context**: architecture, ADRs, glossary | Workspace docs | People, L2 (glossary, ADRs) | Agents |
-| **Tracker how-to, status → label map** | Workspace `docs/agents/` | Product owner | Agents, tracker adapter |
+| **Tracker how-to, status → label map** | Workspace `.factory/` | Product owner | Agents, tracker adapter |
 | **Factory process**: steps, statuses, limits, rules, model tiers | Factory `workflows/`, `rules/` | Factory maintainer (by PR) | All components |
 | **Products served** in automation mode: workspace URL, factory version, enabled | Factory ops repo `products.yaml` | Factory maintainer / operator (by PR) | Automation workflows, dashboard |
 | **Skills and their upstream origin** | Factory `skills/<group>/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
@@ -106,7 +106,7 @@ repos:
       e2e: "make test-integration"   # new: used by L9
 ```
 
-**`factory-policy.yaml`: factory autonomy, owned by the factory maintainer only** ([BR-17](B-business-architecture.md#5-business-rules)). The workspace's `CODEOWNERS` names the factory maintainer for this file, branch protection requires their review, and agents may never edit it.
+**`factory-policy.yaml`: factory autonomy, owned by the factory maintainer only** ([BR-17](B-business-architecture.md#5-business-rules)). Agents may never edit it; a product that commits `.factory/` can also guard it with `CODEOWNERS` and branch protection.
 
 ```yaml
 policy_version: 1

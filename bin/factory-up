@@ -47,8 +47,9 @@ expand_steps() {
 read -ra RUN_STEPS <<<"$(expand_steps "$STEPS")"
 
 if [[ ${#PRODUCTS[@]} -eq 0 ]]; then
+  source "$FACTORY/bin/lib/contract.sh"
   for d in "$PRODUCTS_DIR"/*/; do
-    [[ -f "$d/repos.yaml" && "$(yq '.contract_version' "$d/repos.yaml")" == 2 ]] && PRODUCTS+=("$(basename "$d")")
+    f="$(factory_file "$d" repos.yaml)"; [[ -f "$f" && "$(yq '.contract_version' "$f")" == 2 ]] && PRODUCTS+=("$(basename "$d")")
   done
 fi
 [[ ${#PRODUCTS[@]} -gt 0 ]] || { echo "no contract-v2 products under $PRODUCTS_DIR" >&2; exit 1; }

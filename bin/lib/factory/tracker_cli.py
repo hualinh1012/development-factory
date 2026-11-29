@@ -22,16 +22,6 @@ from . import config
 from .trackers import base, load
 
 
-def find_workspace(start):
-    d = os.path.realpath(start)
-    while True:
-        if os.path.isfile(os.path.join(d, "repos.yaml")):
-            return d
-        if os.path.dirname(d) == d:
-            return None
-        d = os.path.dirname(d)
-
-
 def main(expected_type=None, argv=None):
     p = argparse.ArgumentParser(prog="adapter", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--workspace")
@@ -55,7 +45,7 @@ def main(expected_type=None, argv=None):
     sub.add_parser("ensure-labels")
     a = p.parse_args(argv)
 
-    wsdir = a.workspace or os.environ.get("FACTORY_WORKSPACE") or find_workspace(os.getcwd())
+    wsdir = a.workspace or os.environ.get("FACTORY_WORKSPACE") or config.find_workspace(os.getcwd())
     if not wsdir:
         print("no workspace: pass --workspace or run inside a product tree", file=sys.stderr)
         return 1

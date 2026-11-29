@@ -48,8 +48,8 @@ test_context_file_lists_layers() {
   ctx="$(_argv claude | grep -A1 -- '--append-system-prompt-file' | tail -1)"
   local c; c="$(cat "$ctx")"
   assert_contains "$c" "$FACTORY_ROOT/AGENTS.md"
-  assert_contains "$c" "$WS/AGENTS.md"
-  assert_contains "$c" "$WS/docs/agents/issue-tracker.md"
+  assert_contains "$c" "$WS/.factory/AGENTS.md"
+  assert_contains "$c" "$WS/.factory/issue-tracker.md"
   assert_contains "$c" "$FACTORY_ROOT/.agents/skills"
 }
 
