@@ -94,8 +94,8 @@ test_i3_codex_no_writable_factory_dir() {
   make_workspace "$t/products/p" '[{"name":"api","url":"file:///x","branch":"main"}]'
   make_repo "$t/products/p/repos/api"
   mkdir -p "$t/bin"; printf '#!/bin/sh\nprintf "%%s\\n" "$@" > %s/argv\n' "$t" > "$t/bin/codex"; chmod +x "$t/bin/codex"
-  PATH="$t/bin:$PATH" "$FACTORY_ROOT/bin/factory-run" --agent codex --stage implement --ticket 1 p/api
-  assert_not_contains "$(cat "$t/argv")" "--add-dir"
+  PATH="$t/bin:$PATH" "$FACTORY_ROOT/bin/factory-run" --agent codex --step L4 --ticket 1 p/api
+  assert_not_contains "$(cat "$t/argv")" "--add-dir"$'\n'"$FACTORY_ROOT"
 }
 
 # I4 renames out of protected paths
@@ -160,16 +160,16 @@ print(s.file_status(b"\x00base", b"\x00ours", b"\x00theirs")[0])')"
   assert_eq conflict "$out"
 }
 
-# I8 read-only stages deny edit tools
+# I8 read-only steps: edits go only to the result folder (guard), multi-file edit tools are off
 test_i8_claude_readonly_disallows_edits() {
   local t; t="$(mktmp)"
   export FACTORY_PRODUCTS_DIR="$t/products" FACTORY_RUNS_DIR="$t/runs"
   make_workspace "$t/products/p" '[{"name":"api","url":"file:///x","branch":"main"}]'
   mkdir -p "$t/bin"; printf '#!/bin/sh\nprintf "%%s\\n" "$@" > %s/argv\n' "$t" > "$t/bin/claude"; chmod +x "$t/bin/claude"
-  PATH="$t/bin:$PATH" "$FACTORY_ROOT/bin/factory-run" --agent claude --stage triage --ticket 1 p
+  PATH="$t/bin:$PATH" "$FACTORY_ROOT/bin/factory-run" --agent claude --step L2 --ticket 1 p
   local a; a="$(cat "$t/argv")"
   assert_contains "$a" "--permission-mode"$'\n'"dontAsk"
-  assert_contains "$a" "--disallowedTools"$'\n'"Edit,Write,MultiEdit,NotebookEdit"
+  assert_contains "$a" "--disallowedTools"$'\n'"MultiEdit,NotebookEdit"
 }
 
 # I9 hook fails closed
@@ -189,7 +189,9 @@ test_i9_protected_string_not_split() {
 
 # I10 allowlists match skills
 test_i10_allowlists() {
-  local y="$FACTORY_ROOT/workflows/stages.yaml"
-  assert_contains "$(yq '.stages.feedback.commands | join(",")' "$y")" "gh pr checkout"
-  assert_contains "$(yq '.stages.sweep.commands | join(",")' "$y")" "gh issue create"
+  local y="$FACTORY_ROOT/workflows/steps.yaml"
+  assert_contains "$(yq '.steps.L6.commands | join(",")' "$y")" "git merge"
+  assert_contains "$(yq '.steps.L4.commands | join(",")' "$y")" "gh pr create"
+  # BR-19: no agent allowlist can change labels or ticket state
+  assert_eq "" "$(yq '[.steps[].commands[] | select(test("issue edit|issue close|label|pr merge"))] | join(",")' "$y")"
 }

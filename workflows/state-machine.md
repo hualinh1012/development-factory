@@ -1,37 +1,37 @@
 # Ticket state machine
 
-The ticket tracker is the state machine: a ticket's **status label** says where the work is. Each workspace maps these factory statuses to its own label strings in its labels doc (see the [workspace contract](../contract/workspace-contract.md)).
+The ticket tracker is the state machine: a ticket's one factory **status label** says where the work is ([BR-15](../docs/architecture/B-business-architecture.md#5-business-rules)). Each workspace maps these statuses to its own label strings in its labels doc (see the [workspace contract](../contract/workspace-contract.md)). The machine-readable list, with each status's kind and consumer, is `statuses:` in [steps.yaml](steps.yaml); which step sets each one is in [steps.md](steps.md).
 
-## Statuses
+| Kind | Statuses |
+|---|---|
+| Queue (a step picks it) | *(none)* → L1, `triage` → L2, `ready-for-agent` → L3, `planned` → L4, `in-review` → L5, `changes-requested` → L6, `approved` → L8, `merged` → L7, `ready-to-test` → L9, `ready-to-deploy` and `deployed` → L10 |
+| Working (a run holds the claim) | `intake`, `triaging`, `designing`, `implementing`, `reviewing`, `fixing`, `merging`, `harvesting`, `testing`, `deploying`, `verifying` |
+| Waiting on a person | `needs-info` (reporter), `ready-for-human`, `needs-human` (product owner), `awaiting-merge` (reviewer), `awaiting-deploy`, `deploy-failed` (operator), `test-failed` |
+| Waiting on the supervisor | `blocked` (back to `ready-for-agent` when its blockers close) |
+| Final (closed) | `done`, `wontfix` |
 
-| Status | Meaning | Set by |
-|---|---|---|
-| `triage` | New or updated; not yet assessed | Human or ticket source |
-| `needs-info` | Triage asked questions; waiting on the reporter | Triage |
-| `ready-for-agent` | Passes the [Definition of Ready](../rules/definition-of-ready.md) **and** the [eligibility rules](../rules/eligibility.md); an agent may implement it | Triage |
-| `ready-for-human` | Ready, but a human must implement it | Triage |
-| `in-progress` | An implement run (or a human) is working on it | Implement |
-| `in-review` | A PR is open and awaiting review | Implement, Feedback |
-| `changes-requested` | Review asked for changes | Review, human reviewer |
-| `approved` | Review approved; waiting for a human merge | Review |
-| `needs-human` | A limit was hit or a judgement call is needed | Any stage |
-| `wontfix` | Will not be done (issue is closed) | Triage, human |
+Size labels: `XS`, `S`, `M`, `L` (set by the worker from L2's result).
 
-Size labels: `XS`, `S`, `M`, `L` (set by triage).
+## Rules
 
-**Rules**
-- Status labels are **exclusive**: when you set a new status, remove the previous status label in the same operation.
-- **Done** is a closed ticket, closed by the merged PR. `wontfix` tickets are closed with that label.
-- A run never waits for a human. It sets a status and ends; the human's change starts the next run.
+- **Only the step worker sets status labels** ([BR-19](../docs/architecture/B-business-architecture.md#5-business-rules)), plus people, whose changes are authoritative. Agents end their runs with a result.
+- **One status at a time.** A swap adds the new label before removing the old one, so a ticket briefly carries two. Readers skip a ticket with two labels; the supervisor repairs one left that way.
+- **Claim before work.** A run moves a ticket from a queue status to its working status first ([claim protocol](../docs/architecture/C-application-architecture.md#4-claim-protocol)).
+- **Runs never wait for a person.** A step that needs one sets a waiting status and ends; the person's change (or the supervisor noticing it) starts the next run.
+- **Only a ready PR waits for a merge.** L8, and the supervisor while a PR waits in `awaiting-merge`, send it back: conflicts or failed checks → `changes-requested`, new commits since L5's verdict → `in-review`, closed without merging → `needs-human`.
+- **Every run reports** as a comment on the ticket.
 
 ## Transitions
 
 ```
-triage ──unclear──▶ needs-info ──(reporter answers)──▶ triage
-triage ──ready, eligible──▶ ready-for-agent ──▶ in-progress ──▶ in-review ──▶ approved ──(human merge)──▶ closed
-triage ──ready, not eligible──▶ ready-for-human                    ▲            │
-triage ──won't do──▶ wontfix (closed)                              └─ changes-requested ◀┘
-any ──limit hit / judgement needed──▶ needs-human
+(none) ─L1─▶ triage ─L2─▶ ready-for-agent ─L3─▶ planned ─L4─▶ in-review ─L5─▶ approved ─L8─▶ merged ─L7─▶ ready-to-test
+                │  ▲                    │                        ▲     │                  │                         │
+                │  └─ needs-info ◀──────┤ blocked ─(supervisor)─┘     │                  └▶ awaiting-merge         L9
+                ├─▶ ready-for-human     │                    fixing ◀─┴ changes-requested     (person merges)       │
+                └─▶ wontfix             └──────── in-review ◀─L6─┘                                           ready-to-deploy
+                                                                                                                    │ L10
+                                         done ◀─L10 verify─ deployed ◀─ deploy (factory) or a person (awaiting-deploy)
+any ──limit hit / judgement needed──▶ needs-human              test-failed, deploy-failed: a failure ticket re-enters at L1
 ```
 
-Limits on the loops are in [limits.md](limits.md).
+Loop caps are in [limits.md](limits.md).

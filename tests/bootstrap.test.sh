@@ -87,7 +87,7 @@ test_override_paths_honoured() {
 test_invalid_repos_yaml_reported() {
   local d; d="$(mktmp)/ws"
   make_workspace "$d" '[{"name":"a","url":"file:///x","branch":"main"},{"name":"a","url":"file:///y"}]'
-  yq -i '.contract_version = 2' "$d/repos.yaml"
+  yq -i '.contract_version = 9' "$d/repos.yaml"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
   local out rc=0; out="$(validate_workspace "$d" 2>&1)" || rc=$?
   assert_eq 1 "$rc"

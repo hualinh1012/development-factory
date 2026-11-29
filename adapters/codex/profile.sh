@@ -14,8 +14,11 @@ agent_build_args() {
   [[ -n "$PROMPT" ]] && text+=$'\n\n'"$PROMPT"
   if [[ "$mode" == headless ]]; then
     local sandbox=read-only
-    [[ "$STAGE_EDIT" == true ]] && sandbox=workspace-write
+    [[ "$STEP_EDIT" == true ]] && sandbox=workspace-write
     AGENT_ARGS+=(exec --cd "$DIR" --sandbox "$sandbox" --json)
+    # the result folder is the one place every step writes (result.json); not yet verified that
+    # Codex honours --add-dir under a read-only sandbox
+    [[ -n "${RESULT_DIR:-}" ]] && AGENT_ARGS+=(--add-dir "$RESULT_DIR")
   else
     AGENT_ARGS+=(--cd "$DIR")
   fi

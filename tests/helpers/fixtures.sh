@@ -48,3 +48,28 @@ make_workspace() {
     commit_all "$dir" init
   fi
 }
+
+# make_v2_workspace <dir> <repos_json> [policy_yaml]: contract v2 workspace with a local tracker.
+make_v2_workspace() {
+  local dir="$1" repos_json="$2" policy="${3:-}"
+  make_workspace "$dir" "$repos_json"
+  cp "$FACTORY_ROOT/templates/workspace-skeleton/docs/agents/triage-labels.md" "$dir/docs/agents/triage-labels.md"
+  yq -i '.contract_version = 2 | .tracker = {"type": "local", "path": "tickets"}' "$dir/repos.yaml"
+  printf '%s\n' "${policy:-policy_version: 1}" > "$dir/factory-policy.yaml"
+  printf '/factory-policy.yaml @maintainer\n' > "$dir/CODEOWNERS"
+  printf '/repos/*\n/tickets/\n' > "$dir/.gitignore"
+  commit_all "$dir" v2
+}
+
+# fake_agent <bin_dir>: a `claude` that writes $FAKE_RESULT (JSON) as result.json, or nothing.
+fake_agent() {
+  mkdir -p "$1"
+  cat > "$1/claude" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "${FAKE_ARGV:-/dev/null}"
+env > "${FAKE_ENV:-/dev/null}"
+[[ -n "${FAKE_RESULT:-}" ]] && printf '%s' "$FAKE_RESULT" > "$FACTORY_RESULT_DIR/result.json"
+exit "${FAKE_EXIT:-0}"
+SH
+  chmod +x "$1/claude"
+}

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# factory-up [--product P]... [--steps L1-L6|L1,L2,...] [--agent claude] [--interval 5m] [--once]
+#            [--max-per-step 5]
+#
+# Local mode without a chat (D §2.2): keeps products moving from a terminal. Each round runs the
+# supervisor, then every selected step in pipeline order until its queue is empty (or
+# --max-per-step passes), each pass through bin/factory-step. Same claims, guards and reports
+# as automation mode. Products default to every contract-v2 workspace under products/.
+set -euo pipefail
+FACTORY="$(cd "$(dirname "$0")/.." && pwd)"
+PRODUCTS_DIR="${FACTORY_PRODUCTS_DIR:-$FACTORY/products}"
+ORDER=(L1 L2 L3 L4 L5 L6 L8 L7 L9 L10)
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+PRODUCTS=() STEPS="L1-L10" AGENT="${FACTORY_AGENT:-claude}" INTERVAL=5m ONCE=0 MAX=5
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --product) PRODUCTS+=("$2"); shift 2 ;;
+    --steps) STEPS="$2"; shift 2 ;;
+    --agent) AGENT="$2"; shift 2 ;;
+    --interval) INTERVAL="$2"; shift 2 ;;
+    --max-per-step) MAX="$2"; shift 2 ;;
+    --once) ONCE=1; shift ;;
+    -h|--help) usage 0 ;;
+    *) echo "unknown option $1" >&2; usage 1 ;;
+  esac
+done
+
+# expand_steps "L1-L6" or "L2,L5": steps in pipeline order
+expand_steps() {
+  local spec="$1" out=() s in=0 from to
+  if [[ "$spec" == *-* ]]; then
+    from="${spec%-*}" to="${spec#*-}"
+    for s in "${ORDER[@]}"; do
+      [[ "$s" == "$from" ]] && in=1
+      [[ $in == 1 ]] && out+=("$s")
+      [[ "$s" == "$to" ]] && in=0
+    done
+  else
+    IFS=, read -ra want <<<"$spec"
+    for s in "${ORDER[@]}"; do [[ " ${want[*]} " == *" $s "* ]] && out+=("$s"); done
+  fi
+  [[ ${#out[@]} -gt 0 ]] || { echo "no steps match '$spec'" >&2; exit 1; }
+  echo "${out[@]}"
+}
+read -ra RUN_STEPS <<<"$(expand_steps "$STEPS")"
+
+if [[ ${#PRODUCTS[@]} -eq 0 ]]; then
+  for d in "$PRODUCTS_DIR"/*/; do
+    [[ -f "$d/repos.yaml" && "$(yq '.contract_version' "$d/repos.yaml")" == 2 ]] && PRODUCTS+=("$(basename "$d")")
+  done
+fi
+[[ ${#PRODUCTS[@]} -gt 0 ]] || { echo "no contract-v2 products under $PRODUCTS_DIR" >&2; exit 1; }
+
+secs() { case "$1" in *m) echo $(( ${1%m} * 60 )) ;; *h) echo $(( ${1%h} * 3600 )) ;; *s) echo "${1%s}" ;; *) echo "$1" ;; esac; }
+
+round() {
+  local p s i out
+  for p in "${PRODUCTS[@]}"; do
+    "$FACTORY/bin/factory-supervise" "$p" | jq -c '{product, supervisor_actions: (.actions | length)}' || true
+    for s in "${RUN_STEPS[@]}"; do
+      for ((i = 0; i < MAX; i++)); do
+        out="$("$FACTORY/bin/factory-step" "$s" "$p" --agent "$AGENT" --mode local)" || { echo "$s $p: error" >&2; break; }
+        jq -c --arg p "$p" --arg s "$s" '{product: $p, step: $s, outcome, ticket, label}' <<<"$out"
+        [[ "$(jq -r .outcome <<<"$out")" == nothing-to-do ]] && break
+        [[ "$s" == L10 ]] && break
+      done
+    done
+  done
+}
+
+while :; do
+  round
+  [[ $ONCE == 1 ]] && break
+  sleep "$(secs "$INTERVAL")"
+done

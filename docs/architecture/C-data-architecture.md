@@ -22,7 +22,7 @@ What information the factory uses, which system owns each piece, and the formats
 | **Tracker how-to, status → label map** | Workspace `docs/agents/` | Product owner | Agents, tracker adapter |
 | **Factory process**: steps, statuses, limits, rules, model tiers | Factory `workflows/`, `rules/` | Factory maintainer (by PR) | All components |
 | **Products served** in automation mode: workspace URL, factory version, enabled | Factory ops repo `products.yaml` | Factory maintainer / operator (by PR) | Automation workflows, dashboard |
-| **Skills and their upstream origin** | Factory `.agents/skills/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
+| **Skills and their upstream origin** | Factory `skills/<group>/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
 | **Run record** | The step report comment on the ticket; also `runs/*.jsonl` on the machine that ran it (debugging only, not needed for anything) | Step worker, launcher | Dashboard (from the comment) |
 | **Step report**: what a run did, its summary, what's next | Ticket tracker (a report comment on the ticket) | Step worker, supervisor, local conductor | Dashboard, people |
 | **Dashboard view**: queues, timelines, metrics | Nobody: held in the dashboard's memory and rebuilt from the tickets at any time | Dashboard sync | Dashboard UI, local conductor |
@@ -41,7 +41,7 @@ The status label is the queue. Each status has exactly one **consumer**: the ste
 | `intake` | working | L1 (supervisor if stale) |
 | `triage` | queue | L2 |
 | `triaging` | working | L2 |
-| `needs-info` | waiting on a person | Reporter → back to `triage` |
+| `needs-info` | waiting on a person | Reporter answers → supervisor sets `triage` |
 | `ready-for-agent` | queue | L3 |
 | `ready-for-human` | waiting on a person | People |
 | `designing` | working | L3 |
@@ -88,7 +88,7 @@ factory_version: v0.2.0
 product: example
 tracker:                         # new: how the tracker adapter reaches the tracker
   type: github
-  repo: example/example-workspace
+  repo: example/example
 deploy:                          # new: product-level deploy, verification and rollback (L10)
   command: "make deploy ENV=prod"
   verify: "make smoke ENV=prod"
@@ -130,15 +130,16 @@ The factory records its own bookkeeping as HTML comments in ticket and PR commen
 |---|---|---|---|
 | `claim step= run= at=` | Ticket | Step worker | Claim protocol |
 | `release step= run= reason=` | Ticket | Worker, supervisor | Undo a claim |
-| `attempt step= n=` | Ticket | Step worker | Implement and CI-fix attempt counts (BR-6) |
-| `feedback-cycle n=` | PR | L6 | Review loop count |
-| `clarify-round n=` | Ticket | L2 | Clarification rounds |
 | `origin ticket= step= generation=` | Ticket body | L7, L9, L10 | Where a factory-made ticket came from (BR-10) |
 | `fingerprint value=` | Ticket body | L7, L9, L10 | Duplicate detection (BR-11) |
 | `design complexity= open_points=` | Ticket | L3 | The technical plan and design L4 follows: approach, modules and interfaces touched, test strategy, risks. `complexity` (`low`, `medium`, `high`) and `open_points` choose L4's model tier |
 | `batch id= tickets=` | Tickets in a deploy | L10 | Which tickets went out together |
 | `report {json}` | Ticket | Step worker | The step report: the record of every run ([§6](#6-step-report)) |
-| `verdict value= sha=` | PR | L5 (through its review) | L5's verdict on one head commit; L8 merges only on `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
+| `verdict value= sha= risk= run=` | PR | Step worker, from L5's result | L5's verdict on one head commit, and whether the change is a two-way door; L8 merges only on a signed `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
+
+**Counting.** Loop counts come from the worker's own markers, never from markers an agent writes: failed attempts are `release` markers since the ticket was last handed on, review cycles are L6 `report`s that set `in-review`, clarification rounds are L2 `report`s that set `needs-info` ([limits](../../workflows/limits.md)). L3's design (`complexity`, `open_points`) and blockers (`blocked_by`) travel in its `report`.
+
+**Signatures.** Markers that steer the pipeline (`claim`, `release`, `report`, `verdict`, `origin`, `fingerprint`, `batch`) end with `sig=<hmac>` when the worker holds `FACTORY_SIGNING_KEY`. Agents never hold that key, so they can comment but can't forge a verdict or reset a count; readers ignore unsigned or badly signed markers. A product running without a key gets no factory merges.
 
 **Fingerprint.** A stable hash of what the finding is about, not its wording:
 - L7: repo + file + finding kind
@@ -151,8 +152,8 @@ The machine that runs a step also appends one JSON line to `runs/<date>.jsonl`, 
 
 ```json
 {"ts": "2026-11-28T10:00:00Z", "run": "r-7f3a", "mode": "automation", "product": "example", "step": "L4",
- "ticket": "42", "repo": "example-api", "agent": "claude", "model": "default",
- "model": "tier:medium", "factory_version": "v0.2.0", "claim": "won", "duration_s": 812,
+ "ticket": "42", "repo": "example-api", "agent": "claude", "model": "tier:medium", "model_name": "sonnet",
+ "factory_version": "v0.2.0", "claim": "won", "duration_s": 812,
  "outcome": "handed-on", "status_after": "in-review", "exit_code": 0}
 ```
 
@@ -164,9 +165,10 @@ After every run the step worker writes one **report comment** on the ticket. Tha
 
 ```markdown
 **L4 Implement** · handed on to **L5 PR + review** (`in-review`)
-Implemented the CSV export with 6 tests; opened draft PR #57.
+Implemented the CSV export with 6 tests; opened PR #57.
 <!-- factory:report {"v":1,"run":"r-7f3a","mode":"automation","step":"L4","agent":"claude",
-  "model":"tier:medium","outcome":"handed-on","label_before":"planned","label_after":"in-review",
+  "model":"tier:medium","model_name":"sonnet","usage":{"cost_usd":0.42,"input_tokens":81000,"output_tokens":5200},
+  "outcome":"handed-on","label_before":"planned","label_after":"in-review",
   "next":"L5","links":{"pr":"https://…/pull/57"},"created_tickets":[],"duration_s":812,
   "ts":"2026-11-28T10:13:32Z"} -->
 ```
@@ -177,22 +179,24 @@ The worker then sends the same data, plus `product`, `ticket` and `ticket_title`
 - **The tracker owns everything.** The dashboard holds a copy in memory and rebuilds it from labels and factory comments. When the two disagree, the tracker wins.
 - Reports are idempotent on `run`. A rebuild and a live update for the same run are the same report.
 - If the dashboard is down, nothing is lost and nothing is retried: the next rebuild reads the comment.
+- `model` is the tier and `model_name` the model the agent ran; `usage` (cost and tokens) comes from the agent adapter when the agent reports it. The launcher writes them to `run.json` beside the result folder, outside the agent's reach.
+- A failed run writes no report: its `release` marker is its record, and carries `outcome`, `at`, `model_name` and `cost_usd`, so the dashboard counts it after a rebuild.
 - Long runs may post `progress` notifications to the dashboard. They are live-only and never written to the ticket.
 
 ### Step result (`result.json`)
 
-The agent ends every run by writing this file in its working folder. The worker reads it, validates it, and only then writes the report comment and sets labels ([BR-19](B-business-architecture.md#5-business-rules)):
+The agent ends every run by writing this file in the run's result folder (the one place a read-only step may write). The worker reads it, validates it, and only then writes the report comment and sets labels ([BR-19](B-business-architecture.md#5-business-rules)):
 
 ```json
 {"outcome": "handed-on", "label": "in-review",
- "summary": "Implemented the CSV export with 6 tests; opened draft PR #57.",
+ "summary": "Implemented the CSV export with 6 tests; opened PR #57.",
  "links": {"pr": "https://…/pull/57"},
  "create_tickets": [{"title": "Flaky date parsing in export", "body_file": "followup-1.md",
                      "fingerprint": "repo:example-api|kind:techdebt|file:export/dates.py"}],
  "verdict": null}
 ```
 
-`label` must be one of the step's allowed outputs. Otherwise the worker releases the claim. `verdict` is set only by L5 (`approve` or `request-changes`, with the head commit SHA).
+`label` must be one of the step's allowed outputs. Otherwise the worker releases the claim. Step-specific fields (`repo` and `size` from L2, `design` and `blocked_by` from L3, `verdict` with `merge_risk` from L5) and the validation rules are in [workflows/steps.md](../../workflows/steps.md#result-json).
 
 ## 7. Data rules
 

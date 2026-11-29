@@ -19,7 +19,7 @@ The factory automates that work with AI coding agents, so people spend their tim
 | L1 | Intake | factory | Picks up new tickets from the tracker (from people, monitors and the factory's own steps), removes duplicates and queues them for triage |
 | L2 | Triage / grill | factory ⇄ human | Checks a ticket against the Definition of Ready, asks the reporter questions when it isn't ready, routes it to a repo, sizes and splits it |
 | L3 | Pickup + technical design | factory | Claims a ready ticket, checks it isn't blocked, and produces the technical plan and design that L4 will follow |
-| L4 | Implement | factory | Writes the change test-first and opens a draft PR |
+| L4 | Implement | factory | Writes the change test-first and opens a PR |
 | L5 | PR + review | factory | Reviews the PR against the ticket and the repo's standards and gives a verdict |
 | L6 | Optimize + fix PR comments | factory | Addresses review and human comments with new commits, within a loop cap |
 | L8 | Merge | human or factory | Merges the approved PR, by a person or by the factory as the product's policy allows |
@@ -89,7 +89,7 @@ Two numbering schemes exist, so they are named differently:
 | **Factory ops repo** | Where automation mode runs: the products served, step workflows, secrets, dashboard deployment |
 | **Step L1–L10** | The pipeline steps in §3 |
 
-From here on, "L1"–"L10" always means a pipeline step. The Phase 0 code and docs still say L1/L2/L3 for layers and will be renamed.
+From here on, "L1"–"L10" always means a pipeline step.
 
 ## 7. Stakeholders
 
@@ -118,7 +118,7 @@ From here on, "L1"–"L10" always means a pipeline step. The Phase 0 code and do
 | Phase | Scope | State |
 |---|---|---|
 | 0. Scaffold | Factory repo, workspace contract, guardrails, launcher, skills, first product onboarded | Built on branch `phase0-scaffold`, not merged |
-| 1. Pull pipeline core | Tracker adapter, claim protocol, step definitions for L1–L10, both run modes, supervisor, factory dashboard | Not started |
+| 1. Pull pipeline core | Tracker adapter, claim protocol, step definitions for L1–L10, both run modes, supervisor, factory dashboard | Built on branch `phase1-build`, not merged; conformance reviews [before](../phases/phase-1/conformance-review-before-build.md) and [after](../phases/phase-1/conformance-review-after-build.md) the build, and the [build log](../phases/phase-1/build.md) |
 | 2. Front of the pipeline | L1, L2, L3 live on one product | Not started |
 | 3. Build loop | L4, L5, L6 live, with a person merging | Not started |
 | 4. Ship loop | L8, L7, L9, L10 under per-product policy | Not started |

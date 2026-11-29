@@ -14,6 +14,27 @@ def deny(reason):
     sys.exit(DENY)
 
 
+def main_checkout_path(path):
+    """`path` as it would be in the repo's main checkout. Factory runs work in linked worktrees outside
+    the workspace; the rules that apply are those of the workspace the main checkout sits in."""
+    path = os.path.realpath(path)
+    d = path
+    while not os.path.isdir(d):
+        d = os.path.dirname(d)
+    # inside a git hook GIT_DIR and friends would make rev-parse answer for the hook's repo and cwd
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    r = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir"],
+                       capture_output=True, text=True, env=env)
+    lines = r.stdout.splitlines()
+    if r.returncode != 0 or len(lines) != 3:
+        return path
+    top = os.path.realpath(lines[0])
+    gitdir, common = (os.path.realpath(os.path.join(d, x)) for x in lines[1:])
+    if gitdir == common or os.path.basename(common) != ".git":
+        return path
+    return os.path.normpath(os.path.join(os.path.dirname(common), os.path.relpath(path, top)))
+
+
 def find_repos_yaml(start):
     """Nearest repos.yaml at or above `start`, or None."""
     d = os.path.abspath(start)
@@ -66,28 +87,31 @@ def _git(repo_dir, *args):
 
 
 def default_branches(repo_dir, remote="origin"):
-    """Branches to treat as the default branch of `repo_dir` when pushing to `remote`.
+    """Branches no one may push to directly in `repo_dir` when pushing to `remote`.
 
-    Order: the remote's recorded HEAD, then the repo's `branch` in the workspace repos.yaml,
-    else fail closed with both common defaults.
+    All of: the remote's recorded HEAD, and the repo's `branch` and `release_branch` in the
+    workspace repos.yaml. When none is known, fail closed with both common defaults.
     """
+    branches = set()
     if remote and "/" not in remote and ":" not in remote:
         ref = _git(repo_dir, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD")
         if ref.startswith(remote + "/"):
-            return {ref[len(remote) + 1:]}
+            branches.add(ref[len(remote) + 1:])
     top = _git(repo_dir, "rev-parse", "--show-toplevel")
+    top = main_checkout_path(top) if top else top
     ry = find_repos_yaml(top) if top else None
     if ry and top:
         ws = os.path.dirname(ry)
         rel = os.path.relpath(os.path.realpath(top), os.path.realpath(ws)).split(os.sep)
-        if len(rel) == 2 and rel[0] == "repos":
-            try:
-                for repo in yaml_json(ry).get("repos") or []:
-                    if repo.get("name") == rel[1] and repo.get("branch"):
-                        return {repo["branch"]}
-            except Exception:
-                pass
-    return {"main", "master"}
+        try:
+            for repo in yaml_json(ry).get("repos") or []:
+                if (len(rel) == 2 and rel[0] == "repos" and repo.get("name") == rel[1]) or \
+                        (rel == ["."] and repo.get("path") == "."):
+                    branches.update(b for b in (repo.get("branch"), repo.get("release_branch"))
+                                    if isinstance(b, str) and b)
+        except Exception:
+            pass
+    return branches or {"main", "master"}
 
 
 def as_list(v):

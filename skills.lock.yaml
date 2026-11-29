@@ -86,8 +86,6 @@ skills:
       - upstream: mattpocock
         path: "skills/engineering/setup-matt-pocock-skills"
         commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
-  sweep:
-    sources: []
   sync-matt-pocock-skills:
     sources: []
   tdd:
@@ -135,3 +133,27 @@ skills:
       - upstream: mattpocock
         path: "skills/productivity/writing-for-agents"
         commit: 6f7f7831a625f040a8e06a0e7954826b87ce775a
+  deploy:
+    sources: []
+  design:
+    sources: []
+  factory:
+    sources: []
+  harvest:
+    sources: []
+  intake:
+    sources: []
+  merge:
+    sources: []
+  verify-tests:
+    sources: []
+  product-onboard:
+    sources: []
+  product-grill:
+    sources: []
+  product-baseline:
+    sources: []
+  product-target:
+    sources: []
+  product-next:
+    sources: []

@@ -79,6 +79,12 @@ for ((i = 0; i < n; i++)); do
   rname="$(yq ".repos[$i].name" "$WS/repos.yaml")"
   rurl="$(yq ".repos[$i].url" "$WS/repos.yaml")"
   rbranch="$(yq ".repos[$i].branch" "$WS/repos.yaml")"
+  if [[ "$(yq ".repos[$i].path // \"\"" "$WS/repos.yaml")" == "." ]]; then
+    # single-repo product: the workspace is the code repo, already synced above
+    git -C "$WS" config core.hooksPath "$FACTORY/githooks"
+    rows+=("$rname (workspace)|$(git -C "$WS" branch --show-current)|$(git -C "$WS" rev-parse --short HEAD)|$ws_action")
+    continue
+  fi
   dir="$WS/repos/$rname"
   action="$(sync_repo "$dir" "$rurl" "$rbranch" "$rname")" || failures=$((failures + 1))
   if [[ -d "$dir/.git" ]]; then

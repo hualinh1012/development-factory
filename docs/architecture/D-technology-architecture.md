@@ -14,7 +14,7 @@ Where the factory runs, which technologies it uses, and how it stays secure and 
 | Ticket tracker | Per product, through a tracker adapter. First: GitHub Issues via `gh` | Product choice; adapters keep the factory generic |
 | Git host | GitHub first (`gh`) | Matches the first product |
 | Coding agents | Any CLI agent through an adapter. Now: Claude Code, Codex. Later: Grok, Gemini, … In local mode, the chat agent's own sub-agents | No lock-in to one model vendor |
-| Skills | Agent Skills format in `.agents/skills/` (read by Codex and others; Claude Code through a `.claude/skills` link) | One skill set for every agent |
+| Skills | Agent Skills format, kept in `skills/<group>/<name>/` by origin and exposed one level deep as links in `.agents/skills/` (read by Codex and others; Claude Code through a `.claude/skills` link) | One skill set for every agent; agents discover skills only one folder deep |
 | Secret scanning | `gitleaks` when installed, else built-in patterns | Works with no extra install |
 | Ticket state | Plain labels in any tracker ([BR-15](B-business-architecture.md#5-business-rules)) | No tracker customisation: no workflows, status fields or plug-ins |
 | Factory dashboard | One small monolithic **Python** web app: HTTP JSON API and server-rendered pages. **No database:** it holds its view in memory and rebuilds it from the trackers | All its data is rebuildable from tickets; nothing to back up or migrate |

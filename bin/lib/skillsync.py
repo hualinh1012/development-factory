@@ -1,6 +1,8 @@
 """Lockfile-based 3-way sync of factory skills with upstream skill repos.
 
-The factory owns its skill copies under .agents/skills/. skills.lock.yaml records, per skill,
+The factory owns its skill copies: skills/<upstream>/<name> for skills that came from an upstream,
+skills/factory/<name> for the factory's own (see bin/link-skills for the flat .agents/skills view).
+skills.lock.yaml records, per skill,
 which upstream path(s) it came from and at which commit. A merge takes:
     base   = upstream at the locked commit
     ours   = the factory's copy
@@ -160,13 +162,26 @@ def skill_status(file_statuses):
 
 # ---------- commands
 
+def skill_dir(root, name, entry):
+    """Where a skill lives: the group of its first upstream, or `factory` when it has none."""
+    sources = (entry or {}).get("sources") or []
+    group = sources[0]["upstream"] if sources else "factory"
+    return os.path.join(root, "skills", group, name)
+
+
+def relink(root):
+    script = os.path.join(root, "bin", "link-skills")
+    if os.path.isfile(script):
+        subprocess.run([script], cwd=root, check=False)
+
+
 def cmd_import(args, root, lock, tmp):
     up = Upstream(args.upstream, lock, tmp)
     commit = up.resolve(args.ref)
     files = up.files(commit, args.path)
     if files is None:
         sys.exit(f"{args.path} not found in {args.upstream}@{commit[:7]}")
-    dest = os.path.join(root, ".agents", "skills", args.as_)
+    dest = os.path.join(root, "skills", args.upstream, args.as_)
     if os.path.exists(dest):
         sys.exit(f"{dest} already exists")
     for rel, data in files.items():
@@ -176,6 +191,7 @@ def cmd_import(args, root, lock, tmp):
             fh.write(data)
     lock["skills"].setdefault(args.as_, {"sources": []})
     lock["skills"][args.as_]["sources"].append({"upstream": args.upstream, "path": args.path, "commit": commit})
+    relink(root)
     return {"imported": args.as_, "commit": commit, "files": sorted(files)}
 
 
@@ -193,7 +209,7 @@ def cmd_merge(args, root, lock, tmp):
                 ups[s["upstream"]] = Upstream(s["upstream"], lock, tmp)
         new_commit = {s["upstream"]: ups[s["upstream"]].resolve(args.ref) for s in sources}
         report.setdefault("ref", new_commit[sources[0]["upstream"]])
-        local_dir = os.path.join(root, ".agents", "skills", name)
+        local_dir = skill_dir(root, name, entry)
         if not os.path.isdir(local_dir):
             report["skills"][name] = {"status": "missing-local", "files": {}}
             continue

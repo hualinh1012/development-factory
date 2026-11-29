@@ -118,6 +118,24 @@ class Checker:
             deny("merging PRs is a human checkpoint (gh pr merge is not allowed)")
         if "api" in words and any(re.search(r"/pulls/\d+/merge\b", a) for a in args):
             deny("merging PRs through the API is not allowed")
+        if os.environ.get("FACTORY_RUN") == "1":
+            self.check_gh_in_run(args, words)
+
+    def check_gh_in_run(self, args, words):
+        """Only the step worker sets status labels and closes tickets (BR-19)."""
+        top = words[:2]
+        if top[:1] == ["label"]:
+            deny("agents may not manage labels; the step worker sets them from result.json")
+        if top[:1] in (["issue"], ["pr"]) and len(top) > 1:
+            if top[1] in ("close", "reopen", "delete", "transfer", "lock", "pin"):
+                deny(f"gh {top[0]} {top[1]} is not allowed in factory runs; the step worker changes ticket state")
+            if top[1] == "edit" and any(a.split("=", 1)[0] in ("--add-label", "--remove-label") for a in args):
+                deny("agents may not change labels; end the run with result.json and the worker sets the label")
+            if top[1] == "create" and any(a.split("=", 1)[0] in ("--label", "-l") for a in args) and top[0] == "issue":
+                deny("agents may not create labelled tickets; list them in result.json create_tickets")
+        if "api" in words and any(re.search(r"/(labels|issues/\d+/labels)\b", a) or
+                                  re.search(r"/issues/\d+$", a) and "-X" in args for a in args):
+            deny("changing labels or issue state through the API is not allowed in factory runs")
 
     # ---- git
     def check_git(self, args):

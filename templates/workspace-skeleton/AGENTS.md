@@ -4,7 +4,7 @@ Product context for agents. Code lives in the repos listed in `repos.yaml`, clon
 
 ## Factory
 
-This workspace follows the factory's workspace contract v1. Its skills come from the factory; start agents with the factory's `bin/factory-run`.
+This workspace follows the factory's workspace contract v2. Its skills come from the factory; start agents with the factory's `bin/factory-run`.
 
 ## Docs
 
