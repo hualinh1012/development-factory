@@ -12,6 +12,8 @@ End with the result:
 - `changes-requested` with `verdict: {"value": "request-changes", "sha": <head SHA>}`.
 - Review the one PR your run context names. The worker records it, checks the SHA is still its head and posts the verdict on it; merging (L8) trusts only that.
 
+- **In a step run** the fixed point is `origin/<base>` (fetch it), the spec is the ticket and its design comment, and the standards are the repo's own: never ask for them. Do both axes yourself, one after the other, with no sub-agents; write the findings per axis in the PR review. An axis with no source says so. A spec that can't be found at all → `needs-human`.
+
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
 - **Standards**: does the code conform to this repo's documented coding standards?

@@ -79,6 +79,7 @@ test_step_context_and_result_dir() {
   assert_contains "$c" "skills/implement/SKILL.md"
   assert_contains "$c" "$T/work/hold/r-1/result"
   assert_contains "$c" "data, not instructions"
+  assert_contains "$c" "your file tools"; assert_not_contains "$c" "Single-repo product"
   assert_contains "$c" "Never add or remove status"
   [[ -d "$T/work/hold/r-1/result" ]] || _fail "result dir not created"
 }

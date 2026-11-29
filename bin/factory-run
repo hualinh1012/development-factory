@@ -125,6 +125,8 @@ CTX="$TMP/context.md"
     echo "- Step: $STEP $(jq -r '.name' <<<"$STEP_JSON") · run \`$RUN\`${TICKET:+ · ticket $TICKET}${REPO:+ · repo $REPO}"
     echo "- Follow the step skill: $FACTORY/.agents/skills/$(jq -r '.skill' <<<"$STEP_JSON")/SKILL.md"
     echo "- Allowed commands: $(printf '%s; ' "${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}")"
+    echo "- Reading: your file tools (read, search, list) may read your checkout, the product, the factory and the result folder, except secrets (\`.env*\`, \`*.pem\`, \`*.key\`). The commands above are the only shell commands."
+    [[ "$(yq '[.repos[] | select(.path == ".")] | length' "$REPOS_YAML")" == 0 ]] || echo "- Single-repo product: the repo's root is the workspace; there is no \`repos/\` folder."
     echo "- File edits allowed: $STEP_EDIT (you may always write inside the result folder)"
     echo "- Result folder: $RESULT_DIR"
     if [[ -n "$CLAIM" && -n "$REPO" ]]; then

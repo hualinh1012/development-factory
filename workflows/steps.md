@@ -52,15 +52,17 @@ An agent run ends by writing `result.json` in its result folder (the run context
 | Field | Required | Notes |
 |---|---|---|
 | `label` | always | One of the step's outputs, or `needs-human` |
-| `summary` | always | For people; or a `summary.md` beside it. Never quote secrets |
+| `summary` | always | For people: one to three sentences, under 600 characters; or a `summary.md` beside it. Never quote secrets |
 | `outcome` | no | `handed-on` (default) or `to-human` |
-| `comment`, `comment_file` | L2 `needs-info` | Markdown the worker posts on the ticket before the report: L2's brief or triage notes, L3's design. `comment_file` is a file inside the result folder. Required for L2 `needs-info`: the reporter's questions |
+| `comment`, `comment_file` | L2 `needs-info` | Markdown the worker posts on the ticket before the report, under its own AI disclaimer: L2's brief or triage notes, L3's design. Required for L2 `needs-info`: the reporter's questions |
 | `links` | L4 | `pr` is required to leave L4. L5 reviews the PR its run context names, and the worker records it |
 | `repo`, `size` | L2 `ready-for-agent` | Target repo from `repos.yaml`; `XS`, `S`, `M` or `L`. The worker sets the size label and downgrades to `ready-for-human` when the size isn't eligible or the ticket is above the generation limit |
 | `design` | L3 `planned` | `{"complexity": "low\|medium\|high", "open_points": n}`; picks L4's model tier |
 | `blocked_by` | L3 `blocked` | Ticket ids; the supervisor unblocks when all are closed |
 | `verdict` | L5 | `{"value": "approve\|request-changes", "sha": "<PR head>", "merge_risk": "two-way\|one-way"}`; the worker checks the SHA and posts the signed verdict on the PR |
-| `create_tickets` | no | `title`, `body` or `body_file` (inside the result folder), `fingerprint` (required in L7, L9, L10). L2 may add `"status": "triage"` for split children; others enter at L1 |
+| `create_tickets` | no | `title`, `body` or `body_file`, `fingerprint` (required in L7, L9, L10). L2 may add `"status": "triage"` for split children; others enter at L1 |
+
+Files named in a result (`comment_file`, `body_file`) are paths inside the result folder, usually a bare name. Scratch files go there too.
 
 ## Markers
 

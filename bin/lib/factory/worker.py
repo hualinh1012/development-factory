@@ -36,6 +36,15 @@ def plain(text):
     return re.sub(r"<!--(\s*)factory:", r"<!--\1not-factory:", text or "")
 
 
+DISCLAIMER = "> *Written by an AI agent in a factory run.*"
+
+
+def disclosed(text):
+    """The text under the factory's AI disclaimer, once, whatever disclaimer the agent wrote."""
+    body = re.sub(r"\A(\s*>\s*\*[^\n]*\bAI\b[^\n]*\*[ \t]*(\n|\Z))+", "", plain(text)).strip()
+    return f"{DISCLAIMER}\n\n{body}"
+
+
 class StepError(Exception):
     pass
 
@@ -528,7 +537,7 @@ class Worker:
                                   duration_s=int(time.time() - self.started), repo=repo, extra=extra)
         if r.get("comment"):
             # marked, so nobody's reader takes it for a person's answer
-            self.tracker.comment(tid, plain(r["comment"]) + "\n\n" + markers.fmt("note", step=self.step, run=self.run))
+            self.tracker.comment(tid, disclosed(r["comment"]) + "\n\n" + markers.fmt("note", step=self.step, run=self.run))
         self.tracker.comment(tid, text)
         if lab in ("done", "wontfix"):
             self.tracker.close(tid, lab)
