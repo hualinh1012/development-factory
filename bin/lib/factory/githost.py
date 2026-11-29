@@ -47,6 +47,33 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
   } } }"""
 
 
+LINKED = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) {
+    timelineItems(first: 100, itemTypes: [CONNECTED_EVENT, CROSS_REFERENCED_EVENT]) { nodes { __typename
+      ... on ConnectedEvent { subject { ... on PullRequest { url } } }
+      ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url body } } } } }
+  } } }"""
+
+
+def linked_prs(repo, number):
+    """PRs linked to a GitHub issue: connected by a person, closing it, or saying `Refs #n` / `Ticket: #n`.
+    A PR that only mentions the issue doesn't count."""
+    owner, name = repo.split("/", 1)
+    out = _gh("api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f", f"name={name}",
+              "-F", f"number={number}")
+    says = re.compile(rf"\b(?:refs?|ticket|issue|part of)\b:?\s+(?:{re.escape(repo)})?#{number}\b", re.I)
+    res = []
+    try:
+        for n in json.loads(out)["data"]["repository"]["issue"]["timelineItems"]["nodes"]:
+            p = n.get("subject") or n.get("source") or {}
+            if p.get("url") and (n["__typename"] == "ConnectedEvent" or n.get("willCloseTarget")
+                                 or says.search(p.get("body") or "")) and p["url"] not in res:
+                res.append(p["url"])
+    except (ValueError, KeyError, TypeError) as e:
+        raise GitHostError(f"unexpected linked-PR data: {e}")
+    return res
+
+
 def review_threads(url):
     """Every inline review thread on the PR. Raises GitHostError when they can't be read."""
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)

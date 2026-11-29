@@ -55,7 +55,7 @@ An agent run ends by writing `result.json` in its result folder (the run context
 | `summary` | always | For people; or a `summary.md` beside it. Never quote secrets |
 | `outcome` | no | `handed-on` (default) or `to-human` |
 | `comment`, `comment_file` | L2 `needs-info` | Markdown the worker posts on the ticket before the report: L2's brief or triage notes, L3's design. `comment_file` is a file inside the result folder. Required for L2 `needs-info`: the reporter's questions |
-| `links` | L4, L5 | `pr` is required to leave L4; L5 may omit it when the ticket's L4 report has it |
+| `links` | L4 | `pr` is required to leave L4. L5 reviews the PR its run context names, and the worker records it |
 | `repo`, `size` | L2 `ready-for-agent` | Target repo from `repos.yaml`; `XS`, `S`, `M` or `L`. The worker sets the size label and downgrades to `ready-for-human` when the size isn't eligible or the ticket is above the generation limit |
 | `design` | L3 `planned` | `{"complexity": "low\|medium\|high", "open_points": n}`; picks L4's model tier |
 | `blocked_by` | L3 `blocked` | Ticket ids; the supervisor unblocks when all are closed |
@@ -64,7 +64,7 @@ An agent run ends by writing `result.json` in its result folder (the run context
 
 ## Markers
 
-The worker records its bookkeeping as hidden comments: `claim`, `release`, `report` (the record of every run), `verdict` (on the PR), `batch`, and `origin` and `fingerprint` in the body of tickets it creates. With `FACTORY_SIGNING_KEY` set, the markers that steer the pipeline carry an HMAC signature; the worker and supervisor ignore unsigned ones, and L8 never merges without the key. Formats are in [data architecture §4](../docs/architecture/C-data-architecture.md#4-markers-in-tickets-and-prs).
+The worker records its bookkeeping as hidden comments: `claim`, `release`, `report` (the record of every run), `note` (on a result's `comment`), `verdict` (on the PR), `batch`, and `origin` and `fingerprint` in the body of tickets it creates. With `FACTORY_SIGNING_KEY` set, the markers that steer the pipeline carry an HMAC signature; the worker and supervisor ignore unsigned ones, and L8 never merges without the key. Formats are in [data architecture §4](../docs/architecture/C-data-architecture.md#4-markers-in-tickets-and-prs).
 
 ## Model tiers
 

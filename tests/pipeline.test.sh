@@ -176,7 +176,7 @@ test_mode_off_and_human_policy() {
 test_l5_verdict_checked_and_posted() {
   _setup; _fake_gh
   export FACTORY_SIGNING_KEY=k1
-  local id; id="$(_new t)"; _set "$id" in-review
+  local id; id="$(_l8_ticket)"; _set "$id" in-review
   echo '{"number":1,"url":"https://github.com/o/r/pull/1","state":"OPEN","headRefOid":"abc123","files":[],"statusCheckRollup":[],"reviews":[],"comments":[]}' > "$T/pr.json"
   FAKE_RESULT='{"label":"approved","summary":"ok","links":{"pr":"https://github.com/o/r/pull/1"},"verdict":{"value":"approve","sha":"zzz","merge_risk":"two-way"}}' \
     _step L5 sample >/dev/null

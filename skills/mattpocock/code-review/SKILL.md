@@ -10,7 +10,7 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 End with the result:
 - `approved` when nothing blocking remains, with `verdict: {"value": "approve", "sha": <PR head SHA you reviewed>, "merge_risk": "two-way" | "one-way"}`. `one-way` when the change is hard to undo (data migrations, public contract changes, deletions of stored data).
 - `changes-requested` with `verdict: {"value": "request-changes", "sha": <head SHA>}`.
-- `links.pr` set to the PR URL. The worker checks the SHA is still the PR head and posts the signed verdict on the PR; merging (L8) trusts only that.
+- Review the one PR your run context names. The worker records it, checks the SHA is still its head and posts the verdict on it; merging (L8) trusts only that.
 
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 

@@ -15,7 +15,7 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 - **Route:** pick the target repo from `repos.yaml`, matching the ticket against each repo's `owns` list and the workspace architecture docs. Put it in the result as `repo`, and write `Target repo: <name>` in the agent brief.
 - **Size** it `XS`, `S`, `M` or `L` in the result's `size`; the worker sets the size label.
 - **Split** a ticket that needs more than one repo: list per-repo children in `create_tickets` with `"status": "triage"`, each body naming its order and the repo; the parent stays open as the tracker.
-- **Eligibility:** `ready-for-agent` only when [eligibility.md](../../../rules/eligibility.md) holds (size `XS`/`S`, one repo, no `protected` paths). Otherwise `ready-for-human`, saying why. The worker re-checks size and generation mechanically.
+- **Eligibility:** `ready-for-agent` only when [eligibility.md](../../../rules/eligibility.md) holds (size `XS`/`S`, one repo, no `protected` paths). Otherwise `ready-for-human`, saying why, and that whoever does it opens the PR with `Refs #<ticket>` against the repo's `branch` and sets `in-review`. The worker re-checks size and generation mechanically.
 - **Unattended run:** step 2 ("Wait for direction") and the maintainer questions don't apply. Decide by these rules and end with the result. **Never post on the ticket yourself:** put the agent brief or triage notes in the result's `comment` (or a file in the result folder named in `comment_file`); the worker posts it. `needs-info` without it fails. Where the steps below say "post", "apply" or "close", that is your result.
 
 Move issues on the project issue tracker through a small state machine of triage roles.

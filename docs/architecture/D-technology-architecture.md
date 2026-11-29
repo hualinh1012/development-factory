@@ -90,7 +90,7 @@ If the dashboard is down or restarts, the factory keeps working and nothing is l
 | **Dashboard tokens** | Reporters (write) and tracker sync (read-only tracker tokens per product) | One report token per product, which can only post reports for that product. Viewing the UI requires login (SSO or a single shared login at first) |
 | **People** | Reviewers, owners, operators | Normal repo roles; branch protection applies to them too |
 
-Agents never act under a person's account. Every factory change is attributable to the bot and a run ID.
+In automation mode agents never act under a person's account, and every factory change is attributable to the bot and a run ID. **Local mode** uses the person's `gh` login unless `FACTORY_GH_TOKEN` holds a bot account's fine-grained token or an App installation token (issues, pull requests and contents: read and write, on the product's repos only): the worker, supervisor, adapter and the runs they start then act as that account. Give it in the shell that starts the worker, for example `export FACTORY_GH_TOKEN="$(security find-generic-password -s factory-gh-token -w)"` on macOS. Either way, every comment the worker posts carries a marker, and readers tell factory comments from people's by the marker, never by the account.
 
 ## 4. Guardrails in depth
 

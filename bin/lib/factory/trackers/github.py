@@ -42,6 +42,12 @@ class GitHubTracker(Tracker):
             args += ["--label", label]
         return [self._norm(i) for i in json.loads(self._gh(*args) or "[]")]
 
+    def _list_closed(self, limit):
+        out = self._gh("issue", "list", "-R", self.repo, "--state", "closed", "--limit", str(limit),
+                       "--search", "sort:updated-desc", "--json", FIELDS + ",stateReason")
+        return [dict(self._norm(i), close_reason=(i.get("stateReason") or "completed").lower())
+                for i in json.loads(out or "[]")]
+
     def _search_body(self, text):
         out = self._gh("issue", "list", "-R", self.repo, "--state", "open", "--limit", "50",
                        "--search", f'"{text}" in:body', "--json", FIELDS)

@@ -36,6 +36,9 @@ class Tracker:
     def _list_open(self, label=None, limit=500):
         raise NotImplementedError
 
+    def _list_closed(self, limit):
+        raise NotImplementedError
+
     def _get(self, tid):
         raise NotImplementedError
 
@@ -111,6 +114,10 @@ class Tracker:
                 t["in_transition"] = moving
                 out.append(t)
         return out
+
+    def list_closed(self, limit=50):
+        """Recently updated closed tickets, with `close_reason` (completed, not_planned, duplicate, done, wontfix)."""
+        return self._list_closed(limit)
 
     def get(self, tid):
         t = self._get(str(tid))

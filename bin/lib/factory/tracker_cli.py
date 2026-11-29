@@ -18,11 +18,12 @@ import json
 import os
 import sys
 
-from . import config
+from . import config, identity
 from .trackers import base, load
 
 
 def main(expected_type=None, argv=None):
+    identity.apply()
     p = argparse.ArgumentParser(prog="adapter", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--workspace")
     sub = p.add_subparsers(dest="cmd", required=True)

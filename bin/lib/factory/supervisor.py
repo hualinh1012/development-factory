@@ -5,6 +5,7 @@
 - returns `needs-info` tickets to `triage` when someone answers after L2's question,
 - sets `merged` when a person merged an `awaiting-merge` PR, and sends the ticket back when that PR
   went stale (conflicts, failed checks, new commits since the verdict, closed),
+- gives a ticket a person closed its final status, and sends a reopened one back to triage,
 - enforces the review-loop cap on tickets waiting in `changes-requested`,
 and reports every action on the ticket and to the dashboard."""
 import time
@@ -38,7 +39,7 @@ class Supervisor:
     def _act(self, ticket, before, after, summary, links=None):
         text, data = report.build("supervisor", self.run, self.mode, "handed-on", before, after, summary, links=links)
         self.tracker.comment(ticket["id"], text)
-        if after in ("done", "wontfix"):
+        if after in ("done", "wontfix") and ticket.get("state", "open") == "open":
             self.tracker.close(ticket["id"], after)
         else:
             self.tracker.set_status(ticket["id"], after)
@@ -52,6 +53,7 @@ class Supervisor:
         self.blocked()
         self.answered()
         self.awaiting_merge()
+        self.closed_by_people()
         self.review_cap()
         report.runlog({"ts": now_iso(), "run": self.run,
                        "mode": self.mode, "product": self.product, "step": "supervisor",
@@ -132,16 +134,26 @@ class Supervisor:
         w = self._worker("L8")
         for t in self.tracker.list("awaiting-merge", limit=200):
             full = self.tracker.get(t["id"])
-            pr = w.pr_of(full)
-            if not pr:
-                continue
             try:
-                r = w.pr_route(githost.pr_info(pr))
+                r, _ = w.prs_route(w.prs_of(full))
             except githost.GitHostError:
                 continue
             if r:
-                why = f"A person merged {pr}." if r["label"] == "merged" else r["summary"]
-                self._act(full, "awaiting-merge", r["label"], why, links={"pr": pr})
+                why = f"A person merged {r['links']['pr']}." if r["label"] == "merged" else r["summary"]
+                self._act(full, "awaiting-merge", r["label"], why, links=r["links"])
+
+    def closed_by_people(self):
+        """A ticket a person closed leaves the pipeline: `done` or `wontfix`, by how it was closed. One they
+        reopened goes back to triage."""
+        for t in self.tracker.list_closed():
+            want = "wontfix" if t.get("close_reason") in ("not_planned", "duplicate", "wontfix") else "done"
+            present = self.tracker.factory_statuses(t)
+            if not present or present in (["done"], ["wontfix"]):
+                continue
+            self._act(t, "/".join(present), want, f"A person closed this ticket; it leaves the pipeline as `{want}`.")
+        for t in self.tracker.list_all():
+            if t.get("status") in ("done", "wontfix") and _age_min(t.get("updated_at")) > self.grace:
+                self._act(t, t["status"], "triage", "The ticket was reopened; back to triage.")
 
     def review_cap(self):
         cap = self.ws.policy.limits["review_cycles"]

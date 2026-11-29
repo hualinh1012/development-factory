@@ -135,6 +135,7 @@ The factory records its own bookkeeping as HTML comments in ticket and PR commen
 | `design complexity= open_points=` | Ticket | L3 | The technical plan and design L4 follows: approach, modules and interfaces touched, test strategy, risks. `complexity` (`low`, `medium`, `high`) and `open_points` choose L4's model tier |
 | `batch id= tickets=` | Tickets in a deploy | L10 | Which tickets went out together |
 | `report {json}` | Ticket | Step worker | The step report: the record of every run ([§6](#6-step-report)) |
+| `note step= run=` | Ticket | Step worker, on a result's `comment` | Marks it as the factory's, so it is never taken for a person's answer |
 | `verdict value= sha= risk= run=` | PR | Step worker, from L5's result | L5's verdict on one head commit, and whether the change is a two-way door; L8 merges only on a signed `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
 
 **Counting.** Loop counts come from the worker's own markers, never from markers an agent writes: failed attempts are `release` markers since the ticket was last handed on, review cycles are L6 `report`s that set `in-review`, clarification rounds are L2 `report`s that set `needs-info` ([limits](../../workflows/limits.md)). L3's design (`complexity`, `open_points`) and blockers (`blocked_by`) travel in its `report`.

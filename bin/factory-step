@@ -19,7 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from factory import config, githost, worker, workdir  # noqa: E402
+from factory import config, githost, identity, worker, workdir  # noqa: E402
 from factory.trackers.base import TrackerError  # noqa: E402
 
 
@@ -34,6 +34,7 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
+    identity.apply()
     cmd = argv[0] if argv and argv[0] in ("claim", "complete", "release") else "run"
     rest = argv[1:] if cmd != "run" else argv
     p = argparse.ArgumentParser(prog="factory-step " + ("" if cmd == "run" else cmd))
@@ -62,6 +63,12 @@ def main(argv):
                     out = {"outcome": "nothing-to-do"}
                 else:
                     try:
+                        r = None
+                        if a.step == "L5":
+                            r, w.review_pr = w.before_review(t)
+                        if r:
+                            print(json.dumps(w.hand_on(t, r, w.sdef["input"][0]), indent=1))
+                            return 0
                         out = dict(w.prepare(t), outcome="claimed")
                         out["prompt"] = (f"Run factory step {a.step} for ticket {t['id']} of product {a.product}. "
                                          f"Start with: bin/factory-run --context-only --step {a.step} --ticket {t['id']} "

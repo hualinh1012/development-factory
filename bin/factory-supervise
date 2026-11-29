@@ -6,7 +6,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from factory import config, supervisor  # noqa: E402
+from factory import config, identity, supervisor  # noqa: E402
 from factory.trackers.base import TrackerError  # noqa: E402
 
 
@@ -15,6 +15,7 @@ def main():
     p.add_argument("product")
     p.add_argument("--mode", default=os.environ.get("FACTORY_MODE", "local"), choices=["local", "automation"])
     a = p.parse_args()
+    identity.apply()
     try:
         out = supervisor.Supervisor(a.product, a.mode).run_once()
     except (config.ConfigError, TrackerError) as e:
