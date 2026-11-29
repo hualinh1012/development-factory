@@ -1,4 +1,4 @@
 # Where the factory dashboard runs (D §2.4). One instance, no volume.
 dashboard:
-  factory_version: v0.2.0
+  factory_version: v0.1.0
   host: ""        # e.g. a container service, a Kubernetes namespace or a VPS; deployment step is yours
