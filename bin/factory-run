@@ -225,8 +225,11 @@ cd "$DIR"
 # Guards use these to protect the guardrail configuration during agent runs.
 export FACTORY_RUN=1 FACTORY_ROOT="$FACTORY" FACTORY_EDIT="$STEP_EDIT" FACTORY_STEP="$STEP"
 [[ -n "$RESULT_DIR" ]] && export FACTORY_RESULT_DIR="$RESULT_DIR"
-# Secrets only the worker may hold never reach the agent (D §3).
-unset FACTORY_SIGNING_KEY FACTORY_SIGNING_KEY_OLD FACTORY_SIGNING_KEY_CMD FACTORY_GH_TOKEN FACTORY_DASHBOARD_TOKEN GH_APP_PRIVATE_KEY FACTORY_APP_PRIVATE_KEY
+# Secrets only the worker may hold never reach the agent (D §3). worker.SCRUB is the one list.
+SCRUB="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from factory import worker; print(" ".join(worker.SCRUB))' "$FACTORY/bin/lib")" \
+  && [[ -n "$SCRUB" ]] || { echo "factory-run: could not read the secrets to scrub (bin/lib/factory/worker.py SCRUB)" >&2; exit 1; }
+# shellcheck disable=SC2086 # a list of variable names
+unset $SCRUB
 if declare -F agent_unset_env >/dev/null; then unset $(agent_unset_env); fi
 if [[ "$MODE" == interactive ]]; then
   "$BIN" "${AGENT_ARGS[@]}" "${EXTRA[@]+"${EXTRA[@]}"}"
