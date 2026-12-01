@@ -376,3 +376,71 @@ test_glab_api_f_cluster_without_field_denied_in_run() {
   assert_exit 0 _run_cmd "glab api -iXPOST projects/1/merge_requests/2/notes -fbody=hi"
   assert_exit 0 _run_cmd 'glab mr note 2 -m "LGTM"'
 }
+
+# ---- round 5
+test_wrapper_net_ignores_later_arguments() {
+  _repo_with_origin
+  local c
+  for c in "timeout -s TERM 30 npm test -- --grep git" "nice -n 10 grep -r git ." "xargs -n 1 echo git" \
+           "xargs -I{} cp {} gh" "sudo -u app ls git" "parallel echo git ::: 1"; do
+    assert_exit 0 _git_cmd "$c"
+  done
+  assert_exit 0 _run_cmd "timeout -s TERM 30 npm test -- --grep git"
+  assert_exit 0 _run_cmd "xargs -I{} cp {} gh"
+  assert_exit 2 _git_cmd "timeout --weird X 5 gh pr merge 1"
+  assert_exit 2 _git_cmd "sudo -E -X gh pr merge 1"
+  assert_exit 2 _git_cmd "parallel --weird X gh pr merge ::: 1"
+}
+test_git_program_config_checked() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "git -c core.pager='gh pr merge 1' log"
+  assert_exit 2 _git_cmd "git -c credential.helper='!gh pr merge 1' fetch"
+  assert_exit 2 _git_cmd "git -c diff.x.textconv='gh pr merge 1' diff"
+  assert_exit 2 _git_cmd "git config --file f core.pager 'gh pr merge 1'"
+  assert_exit 2 _git_cmd "GIT_PAGER='gh pr merge 1' git log"
+  assert_exit 2 _git_cmd "export GIT_PAGER='gh pr merge 1'; git log"
+  assert_exit 2 _git_cmd "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='gh pr merge 1' git log"
+  assert_exit 2 _run_cmd "git -c core.editor=vim commit"
+  assert_exit 2 _run_cmd "git -c core.sshCommand=ssh fetch"
+  assert_exit 2 _run_cmd "git -c include.path=/tmp/x log"
+  assert_exit 2 _run_cmd "GIT_SSH_COMMAND=ssh git fetch"
+  assert_exit 2 _run_cmd "GIT_EXTERNAL_DIFF=x git diff"
+  assert_exit 2 _run_cmd "GIT_CONFIG_PARAMETERS=x git log"
+  assert_exit 0 _git_cmd "git -c core.editor=vim commit"
+  local c
+  for c in "git -c user.name=x commit -m y" "git -c color.ui=false log" "GIT_AUTHOR_NAME=x git commit -m y"; do
+    assert_exit 0 _git_cmd "$c"
+    assert_exit 0 _run_cmd "$c"
+  done
+}
+test_windows_script_extensions_normalised() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "gh.cmd pr merge 1"
+  assert_exit 2 _git_cmd "glab.bat mr merge 1"
+  assert_exit 2 _git_cmd "GIT.COM push --force origin feat"
+}
+test_watch_is_a_wrapper() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "watch -n 5 gh pr merge 1"
+  assert_exit 2 _git_cmd "watch 'gh pr merge 1'"
+  assert_exit 2 _git_cmd "watch -d -t -n1 'glab mr merge 1'"
+  assert_exit 2 _git_cmd "watch -x gh pr merge 1"
+  assert_exit 0 _git_cmd "watch -n 5 git status"
+}
+test_shell_reading_stdin_or_file_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "echo 'gh pr merge 1' | bash"
+  assert_exit 2 _run_cmd "echo x | sh"
+  assert_exit 2 _run_cmd "bash <<< 'gh pr merge 1'"
+  assert_exit 2 _run_cmd "bash < cmds.txt"
+  assert_exit 2 _run_cmd "bash script.sh"
+  assert_exit 2 _run_cmd "source env.sh"
+  assert_exit 2 _run_cmd ". ./env.sh"
+  assert_exit 2 _git_cmd "bash --norc -c 'gh pr merge 1'"
+  assert_exit 2 _git_cmd "bash --rcfile x -c 'gh pr merge 1'"
+  assert_exit 0 _git_cmd "bash script.sh"
+  assert_exit 0 _run_cmd 'bash -c "git status"'
+  assert_exit 0 _run_cmd "pnpm run test"
+  assert_exit 0 _run_cmd "make test"
+  assert_exit 0 _git_cmd "./scripts/test.sh"
+}

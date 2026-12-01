@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib
 from common import ALLOW, _git, default_branches, deny  # noqa: E402
 
 WRAPPERS = {"env", "command", "builtin", "time", "nice", "nohup", "exec", "xargs", "sudo", "doas",
-            "then", "do", "else", "elif", "if", "while", "until", "!", "timeout", "stdbuf"}
+            "then", "do", "else", "elif", "if", "while", "until", "!", "timeout", "stdbuf", "watch"}
 # wrapper options that take a separate value (short ones also at the end of a cluster: -nu root)
 WRAP_VALUE_OPTS = {
     "nice": {"-n", "--adjustment"},
@@ -29,6 +29,7 @@ WRAP_VALUE_OPTS = {
     "exec": {"-a"},
     "time": {"-f", "-o", "--format", "--output"},
     "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    "watch": {"-n", "-q", "--interval", "--equexit"},
 }
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 HOSTS = ("git", "gh", "glab")
@@ -37,6 +38,16 @@ GIT_VIA_SAFE = {"add", "rm", "mv", "log", "show", "diff", "blame", "status", "ls
                 "rev-parse", "check-ignore", "hash-object"}
 GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 MAX_DEPTH = 4
+# git config keys and environment variables whose value git runs as a program (or loads config from)
+GIT_PROGRAM_KEYS = re.compile(
+    r"(core\.(pager|sshcommand|editor|fsmonitor|askpass|gitproxy|alternaterefscommand)|diff\.external"
+    r"|sequence\.editor|credential(\..+)?\.helper|gpg(\..+)?\.program|include(if\..+)?\.path"
+    r"|.+\.(textconv|cmd|command|driver)|pager\..+|filter\..+\.(clean|smudge|process)"
+    r"|remote\..+\.(uploadpack|receivepack)|uploadpack\.packobjectshook)")
+GIT_PROGRAM_ENV = re.compile(
+    r"GIT_(PAGER|EDITOR|SSH|SSH_COMMAND|EXTERNAL_DIFF|SEQUENCE_EDITOR|ASKPASS|CONFIG_PARAMETERS|CONFIG_COUNT"
+    r"|CONFIG_KEY_\d+|CONFIG_VALUE_\d+|CONFIG|CONFIG_GLOBAL|CONFIG_SYSTEM|EXEC_PATH|PROXY_COMMAND)|PAGER|EDITOR|VISUAL")
+ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 
 
 def in_run():
@@ -44,14 +55,9 @@ def in_run():
 
 
 def progname(tok):
-    """Program name of a command word: lower-case basename (either slash), without a Windows `.exe`."""
+    """Program name of a command word: lower-case basename (either slash), without .exe/.cmd/.bat/.com."""
     b = re.split(r"[\\/]", tok)[-1].lower()
-    return b[:-4] if b.endswith(".exe") else b
-
-
-def first_word(tok):
-    w = tok.split()
-    return progname(w[0]) if w else ""
+    return b[:-4] if b.endswith((".exe", ".cmd", ".bat", ".com")) else b
 
 
 def unquote_twice(s):
@@ -146,15 +152,19 @@ def split_segments(text):
             yield seg, raw
 
 
-def unwrap(argv):
+def unwrap(argv, assume_value=False):
     """Drop env assignments and wrapper commands (and their options) in front of a command.
 
-    Returns (argv, wrappers, split, opts): the wrapped command, the wrappers stripped, the string
-    an `env -S` would run (else None), and whether any wrapper option was skipped.
+    Returns (argv, wrappers, split, unsure, assigns): the wrapped command; the wrappers stripped;
+    the string an `env -S` or `watch` would hand to a shell (else None); whether an option we do
+    not know was read as a plain flag (it might take a value); and the NAME=value assignments.
+    With assume_value, every unknown option is read as taking a value instead.
     """
-    wrappers, opts = [], False
+    wrappers, unsure, assigns = [], False, []
     while argv:
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+        m = ASSIGN.match(argv[0])
+        if m:
+            assigns.append((m.group(1), m.group(2)))
             argv = argv[1:]
             continue
         w = progname(argv[0])
@@ -164,8 +174,9 @@ def unwrap(argv):
         argv = argv[1:]
         vals = WRAP_VALUE_OPTS.get(w, set())
         longs = [v for v in vals if v.startswith("--")]
+        exec_form = False
         while argv and argv[0].startswith("-") and (argv[0] != "-" or w == "env"):
-            a, argv, opts = argv[0], argv[1:], True
+            a, argv = argv[0], argv[1:]
             if a == "--":
                 break
             if a.startswith("--"):
@@ -173,9 +184,14 @@ def unwrap(argv):
                 if w == "env" and len(name) >= 3 and "--split-string".startswith(name):
                     if not eq and argv:
                         val, argv = argv[0], argv[1:]
-                    return argv, wrappers, val, opts
-                if not eq and argv and len(name) >= 3 and any(full.startswith(name) for full in longs):
+                    return argv, wrappers, val, unsure, assigns
+                if w == "watch" and len(name) >= 4 and "--exec".startswith(name):
+                    exec_form = True
+                    continue
+                known = len(name) >= 3 and any(full.startswith(name) for full in longs)
+                if not eq and argv and (known or assume_value):
                     argv = argv[1:]
+                unsure = unsure or (not known and not eq)
                 continue
             body = a[1:]
             for k, c in enumerate(body):
@@ -183,14 +199,21 @@ def unwrap(argv):
                 if w == "env" and c == "S":
                     if not tail and argv:
                         tail, argv = argv[0], argv[1:]
-                    return argv, wrappers, tail, opts
-                if "-" + c in vals:
+                    return argv, wrappers, tail, unsure, assigns
+                if w == "watch" and c == "x":
+                    exec_form = True
+                    continue
+                known = "-" + c in vals
+                if known or assume_value:
                     if not tail and argv:
                         argv = argv[1:]
                     break
+                unsure = unsure or not tail
         if w == "timeout" and argv and re.match(r"^\d", argv[0]):
             argv = argv[1:]
-    return argv, wrappers, None, opts
+        if w == "watch" and not exec_form:  # watch hands its arguments, joined, to `sh -c`
+            return [], wrappers, " ".join(argv), unsure, assigns
+    return argv, wrappers, None, unsure, assigns
 
 
 class Checker:
@@ -212,25 +235,44 @@ class Checker:
 
     def segment(self, argv, depth, raw=""):
         self.expands = expands_outside_single_quotes(raw)
-        argv, wrappers, split, opts = unwrap(argv)
+        orig = argv
+        argv, wrappers, split, unsure, assigns = unwrap(orig)
+        for name, val in assigns:
+            self.check_env_assign(name, val, depth)
+        self.unwrapped(argv, wrappers, split, depth, raw)
+        if unsure:  # an unknown wrapper option may take a value: check that reading of the command too
+            alt = unwrap(orig, assume_value=True)
+            if alt[0] != argv or alt[2] != split:
+                self.unwrapped(alt[0], alt[1], alt[2], depth, raw)
+
+    def unwrapped(self, argv, wrappers, split, depth, raw):
         prev = self.via
         if "xargs" in wrappers:
             self.via = "xargs"
         try:
             if split is not None:
-                self.no_runtime_text(split, "env -S")
+                self.no_runtime_text(split, "env -S / watch")
                 self.analyze(" ".join([split] + [shlex.quote(a) for a in argv]), depth + 1)
             elif argv:
-                self.command(argv, depth, raw, bool(wrappers) and opts)
+                self.command(argv, depth, raw)
         finally:
             self.via = prev
+
+    def check_env_assign(self, name, val, depth):
+        """Variables git reads a program (or config) from: deny in runs, else check the program."""
+        if not GIT_PROGRAM_ENV.fullmatch(name):
+            return
+        if in_run():
+            deny(f"setting {name} is not allowed in factory runs (git would run its value)")
+        if val.strip():
+            self.analyze(val, depth + 1)
 
     def no_runtime_text(self, text, what):
         """In runs, a command string the shell builds at run time cannot be checked."""
         if in_run() and self.expands and ("$" in text or "`" in text):
             deny(f"{what} with shell expansion cannot be checked in factory runs")
 
-    def command(self, argv, depth, raw, wrapped_with_opts):
+    def command(self, argv, depth, raw):
         prog = progname(argv[0])
         if in_run() and self.expands and ("$" in argv[0] or "`" in argv[0]):
             deny("a command name built at run time cannot be checked in factory runs")
@@ -239,9 +281,14 @@ class Checker:
             self.cwd = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
             return
         self.check_adapter(argv)
-        if wrapped_with_opts and prog not in HOSTS and prog not in SHELLS | {"eval", "find", "parallel"} and \
-                any(first_word(a) in HOSTS for a in argv[1:]):
-            deny("wrapper options hide which command runs (git/gh/glab named but not parsed)")
+        if prog in ("export", "declare", "typeset", "readonly", "local"):
+            for a in argv[1:]:
+                m = ASSIGN.match(a)
+                if m:
+                    self.check_env_assign(m.group(1), m.group(2), depth)
+            return
+        if prog in ("source", ".") and in_run():
+            deny("source / . runs a file that cannot be checked in factory runs")
         if self.via:
             self.check_via(prog, argv)
         if prog == "eval":
@@ -255,11 +302,7 @@ class Checker:
             self.parallel(argv, depth)
             return
         if prog in SHELLS:
-            for i, a in enumerate(argv[1:], 1):
-                if a.startswith("-") and "c" in a.lstrip("-") and i + 1 < len(argv):
-                    self.no_runtime_text(argv[i + 1], f"{prog} -c")
-                    self.analyze(argv[i + 1], depth + 1)
-                    return
+            self.shell(prog, argv, depth)
             return
         if prog == "gh":
             self.check_gh(argv[1:])
@@ -269,6 +312,30 @@ class Checker:
             return
         if prog == "git":
             self.check_git(argv[1:])
+
+    def shell(self, prog, argv, depth):
+        """`bash -c STR` is checked; in runs a shell reading commands from stdin or a file is denied."""
+        i, script = 1, None
+        while i < len(argv):
+            a = argv[i]
+            if a.startswith("<") or a in ("-s", "-"):
+                break
+            if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
+                if i + 1 < len(argv):
+                    self.no_runtime_text(argv[i + 1], f"{prog} -c")
+                    self.analyze(argv[i + 1], depth + 1)
+                    return
+                break
+            if a in ("-o", "-O", "+o", "+O", "--rcfile", "--init-file"):
+                i += 2
+                continue
+            if not a.startswith(("-", "+")):
+                script = a
+                break
+            i += 1
+        if in_run():
+            what = f"the script {script}" if script else "stdin"
+            deny(f"{prog} reading commands from {what} cannot be checked in factory runs; use {prog} -c")
 
     def check_via(self, prog, argv):
         """xargs, parallel and find -exec add or substitute arguments ({} and friends) we cannot see."""
@@ -304,10 +371,12 @@ class Checker:
         args = argv[1:]
         end = next((k for k, a in enumerate(args) if a.startswith(":::")), len(args))
         args, tail = args[:end], args[end:]
-        k = 0
+        k, unsure = 0, False
         while k < len(args) and args[k].startswith("-"):
-            k += 2 if args[k] in ("-j", "-n", "-N", "-S", "-a", "-L", "-P", "-I", "--jobs", "--sshlogin",
-                                  "--arg-file", "--max-args", "--delimiter", "-d", "--replace") else 1
+            takes = args[k] in ("-j", "-n", "-N", "-S", "-a", "-L", "-P", "-I", "--jobs", "--sshlogin",
+                                "--arg-file", "--max-args", "--delimiter", "-d", "--replace")
+            unsure = not takes and "=" not in args[k] and (len(args[k]) == 2 or args[k].startswith("--"))
+            k += 2 if takes else 1
         cmd = args[k:]
         prev, self.via = self.via, "parallel"
         try:
@@ -316,11 +385,9 @@ class Checker:
                     if not a.startswith(":::"):
                         self.analyze(a, depth + 1)
                 return
-            text = " ".join(cmd)
-            self.analyze(text, depth + 1)
-            if first_word(text) not in HOSTS and first_word(text) not in SHELLS and \
-                    any(progname(w) in HOSTS for w in text.split()):
-                deny("parallel command names git/gh/glab but cannot be parsed")
+            self.analyze(" ".join(cmd), depth + 1)
+            if unsure and len(cmd) > 1:  # the last option may have taken cmd[0] as its value
+                self.analyze(" ".join(cmd[1:]), depth + 1)
         finally:
             self.via = prev
 
@@ -541,12 +608,20 @@ class Checker:
                 val = args[i + 1]
                 if opt == "-C":
                     repo = os.path.normpath(os.path.join(repo, os.path.expanduser(val)))
-                if opt in ("-c", "--config-env"):
-                    self.check_config_key(val.split("=", 1)[0])
+                if opt == "-c":
+                    self.check_config(*val.partition("=")[::2])
+                if opt == "--config-env":
+                    self.check_config(val.split("=", 1)[0], None)
+                if opt == "--exec-path" and in_run():
+                    deny("git --exec-path is not allowed in factory runs")
                 i += 2
             else:
                 if opt.startswith("-c") and len(opt) > 2:
-                    self.check_config_key(opt[2:].split("=", 1)[0])
+                    self.check_config(*opt[2:].partition("=")[::2])
+                if opt.startswith("--config-env="):
+                    self.check_config(opt.split("=", 2)[1], None)
+                if opt.startswith("--exec-path=") and in_run():
+                    deny("git --exec-path is not allowed in factory runs")
                 i += 1
         if i >= len(args):
             return
@@ -555,18 +630,34 @@ class Checker:
         if handler:
             handler(rest, repo)
 
-    def check_config_key(self, key):
+    def check_config(self, key, value):
+        """Config that disables hooks or names a program git runs. `value` None: not readable."""
         k = key.lower()
         if k == "core.hookspath":
             deny("changing core.hooksPath would disable the factory git hooks")
         if k.startswith("alias."):
             deny("git aliases are not allowed in factory runs")
+        if GIT_PROGRAM_KEYS.fullmatch(k):
+            if in_run():
+                deny(f"git config {k} names a program git runs and is not allowed in factory runs")
+            if value is None:
+                deny(f"git config {k} from an environment variable cannot be checked")
+            if value.lstrip("!").strip():
+                self.analyze(value.lstrip("!"), 1)
 
     def git_config(self, rest, repo):
+        pos, skip = [], False
         for a in rest:
-            if not a.startswith("-"):
-                self.check_config_key(a)
-                return
+            if skip:
+                skip = False
+            elif a in ("-f", "--file", "--blob", "--type", "--default", "--comment", "--value"):
+                skip = True
+            elif not a.startswith("-"):
+                pos.append(a)
+        if pos[:1] and pos[0] in ("set", "get", "unset", "list", "edit", "rename-section", "remove-section"):
+            pos = pos[1:]
+        if pos:
+            self.check_config(pos[0], pos[1] if len(pos) > 1 else "")
 
     def git_commit(self, rest, repo):
         skip = False
