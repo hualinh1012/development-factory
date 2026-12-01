@@ -68,6 +68,10 @@ class GitLabHost(GitHost):
         m = re.match(r"https://gitlab\.com/(.+?)/-/merge_requests/(\d+)", url or "")
         return (m.group(1), int(m.group(2))) if m else None
 
+    def canonical_url(self, url):
+        m = re.match(r"https://gitlab\.com/.+?/-/merge_requests/\d+", url or "", re.I)
+        return m.group(0) if m else None
+
     def _parse(self, url):
         p = self.parse_pr_url(url)
         if not p:

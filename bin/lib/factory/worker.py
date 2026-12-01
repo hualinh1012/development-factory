@@ -163,7 +163,15 @@ class Worker:
         for c in ticket.get("comments", []):
             if not markers.parse(c.get("body", "")):
                 urls += [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\]\"']+", c.get("body", ""))]
-        urls = [u for u in urls if is_own(u)]
+        canon = []
+        for u in urls:
+            try:
+                u = githost.for_url(u).canonical_url(u)
+            except githost.GitHostError:
+                u = None
+            if u and is_own(u):
+                canon.append(u)
+        urls = canon
         tracker_type = self.ws.tracker_cfg.get("type")
         for name, path, r, host in own:
             if name == "github" and tracker_type in ("github", "local"):

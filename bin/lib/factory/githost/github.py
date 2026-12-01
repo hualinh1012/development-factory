@@ -41,6 +41,10 @@ class GitHubHost(GitHost):
         m = re.match(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)", url or "")
         return (m.group(1), int(m.group(2))) if m else None
 
+    def canonical_url(self, url):
+        m = re.match(r"https://github\.com/[^/\s]+/[^/\s]+/pull/\d+", url or "", re.I)
+        return m.group(0) if m else None
+
     def search_prs(self, repo_path, ref):
         """URLs of the repo's PRs (any state) whose title or head branch names `ref` as a whole word."""
         out = _gh("pr", "list", "-R", repo_path, "--search", ref, "--state", "all", "--json", "url,title,headRefName")

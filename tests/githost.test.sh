@@ -167,3 +167,12 @@ test_find_prs_comment_gitlab_url() {
   assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" \
     "$(_fp jira "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
 }
+
+test_find_prs_comment_urls_are_cut_at_the_number() {
+  _gl_setup
+  printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+  local body='https://github.com/o/r/pull/12/files and https://github.com/o/r/pull/12#issuecomment-1'
+  assert_eq "https://github.com/o/r/pull/12" "$(_fp local "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+  body='https://gitlab.com/a/b/c/proj/-/merge_requests/7/diffs and https://gitlab.com/a/b/c/proj/-/merge_requests/7#note_123'
+  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" "$(_fp jira "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+}

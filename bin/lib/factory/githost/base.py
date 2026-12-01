@@ -36,6 +36,10 @@ class GitHost:
         """(repo path, number) of a PR URL of this host, else None."""
         raise NotImplementedError
 
+    def canonical_url(self, url):
+        """The PR URL cut at its number (no /files, #fragment, ...), or None when it is not one of this host's."""
+        raise NotImplementedError
+
     def search_prs(self, repo_path, ref):
         """URLs of the repo's PRs whose title or head branch names `ref`."""
         raise NotImplementedError
