@@ -4,7 +4,7 @@
 #   glab mr view ...   -> mr_view.json
 #   glab mr list ...   -> mr_list.json
 #   glab api <url>     -> <last path segment of url, query dropped>.json
-#                         (jobs.json, approvals.json, discussions.json, diffs.json, notes.json)
+#                         (jobs, approvals, reviewers, discussions, diffs, notes; the project's MR list is merge_requests.json)
 # A missing fixture answers `[]`. With `--input -`, stdin is saved to $T/glab.in.
 # Any other call (mr update, mr merge) just succeeds. A file $T/glab/fail makes every call exit 1 with "boom".
 fake_glab() {

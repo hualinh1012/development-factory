@@ -100,7 +100,7 @@ J
 test_gitlab_reviews() {
   _gl_setup
   echo '{"approved_by":[{"user":{"username":"ann"}}]}' > "$T/glab/approvals.json"
-  sed -i 's/"reviewers":\[\]/"reviewers":[{"username":"bob","state":"requested_changes"}]/' "$T/glab/mr_view.json"
+  echo '[{"user":{"username":"bob"},"state":"requested_changes"},{"user":{"username":"cy"},"state":"unreviewed"}]' > "$T/glab/reviewers.json"
   assert_eq "[('ann', 'APPROVED'), ('bob', 'CHANGES_REQUESTED')]" "$(_gl 'print([(r["author"], r["state"]) for r in h.pr_info(U)["reviews"]])')"
 }
 
@@ -124,6 +124,14 @@ test_gitlab_search_prefix() {
   echo '[{"web_url":"u1","source_branch":"ai/EX-12-x","title":"t"},{"web_url":"u2","source_branch":"ai/EX-123-y","title":"t"}]' > "$T/glab/mr_list.json"
   assert_eq "u1" "$(_gl 'print(*h.search_prs("a/b/c/proj", "EX-12"))')"
   assert_contains "$(cat "$T/glab.log")" "mr list -R a/b/c/proj --search EX-12 --all --output json"
+}
+
+test_gitlab_search_finds_branch_only_match() {
+  _gl_setup
+  echo '[{"web_url":"u1","source_branch":"ai/EX-12-x","title":"t"}]' > "$T/glab/mr_list.json"
+  echo '[{"web_url":"u1","source_branch":"ai/EX-12-x","title":"t"},{"web_url":"u3","source_branch":"ai/EX-12-z","title":"no key"},{"web_url":"u4","source_branch":"ai/EX-123-y","title":"t"}]' > "$T/glab/merge_requests.json"
+  assert_eq "u1 u3" "$(_gl 'print(*h.search_prs("a/b/c/proj", "EX-12"))')"
+  assert_contains "$(cat "$T/glab.log")" "projects/a%2Fb%2Fc%2Fproj/merge_requests?state=all&per_page=100&order_by=updated_at"
 }
 
 test_gitlab_glab_failure_raises() {

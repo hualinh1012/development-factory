@@ -77,9 +77,14 @@ class GitLabHost(GitHost):
     def search_prs(self, repo_path, ref):
         """URLs of the project's MRs (any state) whose source branch or title names `ref`, not as the start of a longer number."""
         out = _glab("mr", "list", "-R", repo_path, "--search", ref, "--all", "--output", "json")
+        # --search reads titles and descriptions only, so also scan the project's recent MRs for the source branch
+        recent = _api(f"projects/{quote(repo_path, safe='')}/merge_requests?state=all&per_page=100&order_by=updated_at")
         word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(ref)}(?![0-9])", re.I)
-        return [m["web_url"] for m in _json(out)
-                if word.search(m.get("source_branch") or "") or word.search(m.get("title") or "")]
+        res = []
+        for m in [*_json(out), *recent]:
+            if (word.search(m.get("source_branch") or "") or word.search(m.get("title") or "")) and m["web_url"] not in res:
+                res.append(m["web_url"])
+        return res
 
     def _discussions(self, path, n):
         return _api(f"projects/{quote(path, safe='')}/merge_requests/{n}/discussions?per_page=100", "--paginate")
@@ -96,8 +101,8 @@ class GitLabHost(GitHost):
         conflict = d.get("has_conflicts") or d.get("detailed_merge_status") in ("conflict", "need_rebase")
         reviews = [{"author": (a.get("user") or {}).get("username", ""), "state": "APPROVED", "body": "", "at": None}
                    for a in (_api(f"projects/{enc}/merge_requests/{n}/approvals") or {}).get("approved_by") or []]
-        reviews += [{"author": r.get("username", ""), "state": "CHANGES_REQUESTED", "body": "", "at": None}
-                    for r in d.get("reviewers") or [] if r.get("state") == "requested_changes"]
+        reviews += [{"author": (r.get("user") or {}).get("username", ""), "state": "CHANGES_REQUESTED", "body": "", "at": None}
+                    for r in _api(f"projects/{enc}/merge_requests/{n}/reviewers") if r.get("state") == "requested_changes"]
         comments = []
         for disc in self._discussions(path, n):
             notes = disc.get("notes") or []
