@@ -8,6 +8,7 @@
 - gives a ticket a person closed its final status, and sends a reopened one back to triage,
 - enforces the review-loop cap on tickets waiting in `changes-requested`,
 and reports every action on the ticket and to the dashboard."""
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -37,6 +38,13 @@ class Supervisor:
         return worker.Worker(step, self.product, mode=self.mode, run=run or self.run, tracker=self.tracker)
 
     def _act(self, ticket, before, after, summary, links=None):
+        # mirror failures logged before this action belong to another ticket: drain them, so only this
+        # action's own failures join its summary
+        stale = list(getattr(self.tracker, "mirror_log", None) or [])
+        if stale:
+            del self.tracker.mirror_log[:]
+            for line in stale:
+                print(f"supervisor: {line}", file=sys.stderr)
         text, data = report.build("supervisor", self.run, self.mode, "handed-on", before, after, summary, links=links)
         self.tracker.comment(ticket["id"], text)
         if after in ("done", "wontfix") and ticket.get("state", "open") == "open":
