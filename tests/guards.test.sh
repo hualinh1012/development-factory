@@ -427,15 +427,15 @@ test_watch_is_a_wrapper() {
   assert_exit 2 _git_cmd "watch -x gh pr merge 1"
   assert_exit 0 _git_cmd "watch -n 5 git status"
 }
-test_shell_reading_stdin_or_file_denied_in_run() {
+test_shell_reading_stdin_denied_in_run() {
   _repo_with_origin
   assert_exit 2 _run_cmd "echo 'gh pr merge 1' | bash"
   assert_exit 2 _run_cmd "echo x | sh"
   assert_exit 2 _run_cmd "bash <<< 'gh pr merge 1'"
   assert_exit 2 _run_cmd "bash < cmds.txt"
-  assert_exit 2 _run_cmd "bash script.sh"
-  assert_exit 2 _run_cmd "source env.sh"
-  assert_exit 2 _run_cmd ". ./env.sh"
+  assert_exit 0 _run_cmd "bash script.sh"
+  assert_exit 0 _run_cmd "source env.sh"
+  assert_exit 0 _run_cmd ". ./env.sh"
   assert_exit 2 _git_cmd "bash --norc -c 'gh pr merge 1'"
   assert_exit 2 _git_cmd "bash --rcfile x -c 'gh pr merge 1'"
   assert_exit 0 _git_cmd "bash script.sh"
@@ -443,4 +443,30 @@ test_shell_reading_stdin_or_file_denied_in_run() {
   assert_exit 0 _run_cmd "pnpm run test"
   assert_exit 0 _run_cmd "make test"
   assert_exit 0 _git_cmd "./scripts/test.sh"
+}
+test_plain_shell_scripts_allowed_in_run() {
+  _repo_with_origin
+  local c
+  for c in "bash scripts/test.sh" "sh ./scripts/lint.sh" "bash -e scripts/test.sh" "env bash x.sh" \
+           "timeout 5 bash x.sh" "source env.sh" ". ./env.sh"; do
+    assert_exit 0 _run_cmd "$c"
+  done
+  for c in "echo gh pr merge 1 | bash" "bash /dev/stdin <<< x" "bash <(echo x)" "bash -s" "bash -" \
+           "bash x.sh < in" "bash /proc/self/fd/0" 'bash $X' "source /dev/stdin" ". <(echo x)"; do
+    assert_exit 2 _run_cmd "$c"
+  done
+}
+test_pager_editor_noops_allowed_in_run() {
+  _repo_with_origin
+  local c
+  for c in "GIT_PAGER=cat git log" "PAGER=cat git log" "git -c core.pager=cat log" "GIT_PAGER= git log" \
+           "git -c pager.log=false log" "GIT_EDITOR=true git rebase --continue" \
+           "git -c core.editor=true commit -m x" "git -c credential.helper= fetch" "EDITOR=true npm test" \
+           "export PAGER=cat" "PAGER=: git log" "PAGER='less -R' git log" "PAGER='less -FRX' git log"; do
+    assert_exit 0 _run_cmd "$c"
+  done
+  for c in "GIT_PAGER='gh pr merge 1' git log" "git -c core.pager=vim log" "git -c core.pager='less -X' log" \
+           "GIT_EDITOR=vim git commit" "git -c core.sshCommand=ssh fetch" "export PAGER='gh pr merge 1'"; do
+    assert_exit 2 _run_cmd "$c"
+  done
 }

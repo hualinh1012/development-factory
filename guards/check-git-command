@@ -50,6 +50,14 @@ GIT_PROGRAM_ENV = re.compile(
 ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 
 
+HARMLESS_PROGRAMS = ("", "cat", "true", "false", ":", "less", "less -R", "less -FRX")
+
+
+def harmless_program(val):
+    """A pager/editor value that runs nothing of consequence."""
+    return val.strip() in HARMLESS_PROGRAMS
+
+
 def in_run():
     return os.environ.get("FACTORY_RUN") == "1"
 
@@ -263,7 +271,9 @@ class Checker:
         if not GIT_PROGRAM_ENV.fullmatch(name):
             return
         if in_run():
-            deny(f"setting {name} is not allowed in factory runs (git would run its value)")
+            if not harmless_program(val):
+                deny(f"setting {name} is not allowed in factory runs (git would run its value)")
+            return
         if val.strip():
             self.analyze(val, depth + 1)
 
@@ -288,7 +298,7 @@ class Checker:
                     self.check_env_assign(m.group(1), m.group(2), depth)
             return
         if prog in ("source", ".") and in_run():
-            deny("source / . runs a file that cannot be checked in factory runs")
+            self.plain_script(prog, argv[1] if len(argv) > 1 else None, raw)
         if self.via:
             self.check_via(prog, argv)
         if prog == "eval":
@@ -302,7 +312,7 @@ class Checker:
             self.parallel(argv, depth)
             return
         if prog in SHELLS:
-            self.shell(prog, argv, depth)
+            self.shell(prog, argv, depth, raw)
             return
         if prog == "gh":
             self.check_gh(argv[1:])
@@ -313,7 +323,7 @@ class Checker:
         if prog == "git":
             self.check_git(argv[1:])
 
-    def shell(self, prog, argv, depth):
+    def shell(self, prog, argv, depth, raw=""):
         """`bash -c STR` is checked; in runs a shell reading commands from stdin or a file is denied."""
         i, script = 1, None
         while i < len(argv):
@@ -334,8 +344,20 @@ class Checker:
                 break
             i += 1
         if in_run():
-            what = f"the script {script}" if script else "stdin"
-            deny(f"{prog} reading commands from {what} cannot be checked in factory runs; use {prog} -c")
+            self.plain_script(prog, script, raw)
+
+    def plain_script(self, prog, script, raw):
+        """In runs a shell (or source) may run a plain script file, like `./x.sh` can; never stdin or a device."""
+        if script is not None and not self.stdin_like(script) and "<" not in raw:
+            return
+        what = f"the script {script}" if script else "stdin"
+        deny(f"{prog} reading commands from {what} cannot be checked in factory runs; use {prog} -c")
+
+    def stdin_like(self, script):
+        if "$" in script or "`" in script or "<(" in script or script == "-":
+            return True
+        path = os.path.normpath(os.path.join(self.cwd, script)).replace("\\", "/").lower()
+        return bool(re.match(r"^(?:[a-z]:)?/(dev|proc)(/|$)", path))
 
     def check_via(self, prog, argv):
         """xargs, parallel and find -exec add or substitute arguments ({} and friends) we cannot see."""
@@ -639,7 +661,9 @@ class Checker:
             deny("git aliases are not allowed in factory runs")
         if GIT_PROGRAM_KEYS.fullmatch(k):
             if in_run():
-                deny(f"git config {k} names a program git runs and is not allowed in factory runs")
+                if value is None or not harmless_program(value):
+                    deny(f"git config {k} names a program git runs and is not allowed in factory runs")
+                return
             if value is None:
                 deny(f"git config {k} from an environment variable cannot be checked")
             if value.lstrip("!").strip():
