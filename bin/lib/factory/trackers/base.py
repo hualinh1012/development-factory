@@ -43,6 +43,14 @@ class Tracker:
         """False when the product set `close: {}`: a person closes tickets, the factory only labels them."""
         return self.ws.workflow["close"] != {}
 
+    def finished(self, ticket):
+        """True when a ticket left the pipeline: closed, or labelled `done`/`wontfix` (under `close: {}` such a
+        ticket stays open, yet is as finished as a closed one)."""
+        if ticket.get("state", "open") != "open":
+            return True
+        st, moving = self.status(ticket)
+        return not moving and st in ("done", "wontfix")
+
     def ref(self, tid):
         """How people write a ticket's id in text (`#12`; Jira overrides with its key)."""
         return "#" + str(tid)
@@ -229,7 +237,7 @@ class Tracker:
         hits = []
         for t in self._search_body(fp):
             full = self._get(t["id"])
-            if full.get("state", "open") != "open":
+            if self.finished(full):
                 continue
             if any(m.get("value") == fp for m in markers.parse(full.get("body", "")) if m.kind == "fingerprint"):
                 hits.append(full)

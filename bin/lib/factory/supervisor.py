@@ -111,7 +111,7 @@ class Supervisor:
             open_ = []
             for b in blockers:
                 try:
-                    if self.tracker.get(str(b).lstrip("#")).get("state", "open") == "open":
+                    if not self.tracker.finished(self.tracker.get(str(b).lstrip("#"))):
                         open_.append(b)
                 except Exception:  # noqa: BLE001 - an unreadable blocker keeps the ticket blocked
                     open_.append(b)

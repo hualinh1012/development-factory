@@ -669,7 +669,7 @@ class Worker:
         norm = _norm_title(ticket.get("title", ""))
         for t in self.tracker.list_all():
             if t["id"] != ticket["id"] and _norm_title(t.get("title", "")) == norm and _older(t, ticket) \
-                    and t.get("status") not in ("intake",):
+                    and t.get("status") not in ("intake", "done", "wontfix"):
                 return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": self.tracker.ref(t['id'])},
                         "summary": f"Duplicate of {self.tracker.ref(t['id'])} (same title)."}
         return {"label": "triage", "outcome": "handed-on", "summary": "New ticket queued for triage."}
