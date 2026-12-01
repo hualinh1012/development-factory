@@ -203,3 +203,15 @@ test_run_allowlist_jira_gitlab() {
   assert_contains "$c" "- Tracker: jira"
   assert_contains "$c" "- Git host: gitlab"
 }
+
+test_run_git_host_from_the_repo_entry() {
+  _setup
+  _host() { FACTORY_WORK_DIR="$T/work" "$FR" --context-only --step L4 --ticket 7 --run r-h hold/api | sed -n 's/^- Git host: //p'; }
+  yq -i '.repos[0].url = "https://github.com/o/gitlab.com/r.git"' "$WS/.factory/repos.yaml"
+  assert_eq github "$(_host)"
+  yq -i '.repos[0].url = "https://git.example.org/o/r.git" | .repos[0].host = "gitlab"' "$WS/.factory/repos.yaml"
+  assert_eq gitlab "$(_host)"
+  yq -i 'del(.repos[0].host)' "$WS/.factory/repos.yaml"
+  assert_exit 1 "$FR" --context-only --step L4 --ticket 7 --run r-h hold/api
+  assert_contains "$("$FR" --context-only --step L4 --ticket 7 --run r-h hold/api 2>&1 || true)" "set host:"
+}

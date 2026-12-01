@@ -97,17 +97,25 @@ if [[ -n "$STEP" ]]; then
   TRACKER_TYPE="$(yq '.tracker.type // "github"' "$REPOS_YAML")"
   GIT_HOST=""
   if [[ -n "$REPO" ]]; then
-    GIT_HOST="$(yq ".repos[] | select(.name == \"$REPO\") | .host // \"\"" "$REPOS_YAML")"
-    if [[ -z "$GIT_HOST" ]]; then
-      case "$(yq ".repos[] | select(.name == \"$REPO\") | .url // \"\"" "$REPOS_YAML")" in
-        *gitlab.com[/:]*) GIT_HOST=gitlab ;;
-        *) GIT_HOST=github ;;
-      esac
-    fi
+    # config.host_of_repo decides (host: first, else the URL's domain); local paths and file:// URLs are GitHub, as before
+    GIT_HOST="$(yq -o=json ".repos[] | select(.name == \"$REPO\")" "$REPOS_YAML" | python3 -I -c '
+import json, re, sys
+sys.path.insert(0, sys.argv[1])
+from factory import config
+r = json.load(sys.stdin)
+try:
+    remote = r.get("host") or re.match(r"^(https?://|ssh://|[^/@:]+@[^/:]+:)", r.get("url") or "")
+    print(config.host_of_repo(r) if remote else "github")
+except config.ConfigError as e:
+    print(e, file=sys.stderr)
+    sys.exit(1)
+' "$FACTORY/bin/lib")" || exit 1
   fi
-  while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done     < <(jq -r --arg t "$TRACKER_TYPE" '.tracker_commands[$t][]?' <<<"$STEP_JSON")
+  while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
+    < <(jq -r --arg t "$TRACKER_TYPE" '.tracker_commands[$t][]?' <<<"$STEP_JSON")
   if [[ -n "$GIT_HOST" ]]; then
-    while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done       < <(jq -r --arg h "$GIT_HOST" '.host_commands[$h][]?' <<<"$STEP_JSON")
+    while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
+      < <(jq -r --arg h "$GIT_HOST" '.host_commands[$h][]?' <<<"$STEP_JSON")
   fi
   if [[ "$(jq -r '.repo_commands // false' <<<"$STEP_JSON")" == true && -n "$REPO" ]]; then
     while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
