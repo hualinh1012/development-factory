@@ -2,9 +2,9 @@
 
 Which label in our tracker means each factory status. The factory reads this table (left column: factory status, right column: our label). Status labels are exclusive; only the factory's step worker sets them.
 
-The third column is optional. Name a status of the product's own tracker (a Jira workflow status such as `In Progress`, or a GitHub Projects board option) and the worker mirrors the factory status to it after the label swap, one way and best effort; the factory never reads it back. Empty or missing means the tracker's status is left alone. The `local` tracker supports no such column.
+The third column is optional, and counts only when its header is named `Tracker status`. Name a status of the product's own tracker (a Jira workflow status such as `In Progress`, or a GitHub Projects board option) and the worker mirrors the factory status to it after the label swap, one way and best effort; the factory never reads it back. Empty or missing means the tracker's status is left alone. The `local` tracker supports no such column.
 
-| Factory status | Label in our tracker | Tracker status (optional) |
+| Factory status | Label in our tracker | Tracker status |
 |---|---|---|
 | `intake` | `intake` | |
 | `triage` | `needs-triage` | |

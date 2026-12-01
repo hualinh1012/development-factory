@@ -82,7 +82,7 @@ The labels doc maps every factory status to a label string in the product's trac
 
 Status labels are exclusive, and only the factory's step worker sets them.
 
-The optional third column names the product tracker's own status for that factory status (for example `In Progress`). The worker then mirrors it after the label swap: one way, best effort, never read back; labels stay the state. An empty or missing cell leaves the tracker's status alone, and two-column rows stay valid. A `local` tracker rejects a non-empty cell, `intake` and `board`.
+The optional third column counts as a tracker status only when its table header is named `Tracker status` (case-insensitive); under any other header (`Notes`, say) it is ignored. It names the product tracker's own status for that factory status (for example `In Progress`). The worker then mirrors it after the label swap: one way, best effort, never read back; labels stay the state. An empty or missing cell leaves the tracker's status alone, and two-column rows stay valid. A `local` tracker rejects a non-empty cell, `intake` and `board`.
 
 ## Workflow settings
 

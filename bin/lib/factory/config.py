@@ -109,11 +109,18 @@ def parse_labels_doc(text):
     only non-empty cells are returned, as {factory status: tracker status}."""
     found = {}
     tracker_status = {}
+    mirror = False  # the nearest table header above has a "Tracker status" third column
     for line in text.splitlines():
-        m = _ROW.match(line.strip())
+        line = line.strip()
+        m = _ROW.match(line)
+        if not m:
+            if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line):  # a header, not the |---| rule
+                cells = [c.strip(" `	").lower() for c in line.strip("|").split("|")]
+                mirror = len(cells) >= 3 and cells[2] == "tracker status"
+            continue
         if m:
             found[m.group(1).strip()] = m.group(2).strip()
-            if m.group(3):
+            if mirror and m.group(3):
                 tracker_status[m.group(1).strip()] = m.group(3)
     labels = {}
     for st in all_statuses():

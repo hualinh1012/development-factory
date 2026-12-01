@@ -153,7 +153,12 @@ validate_v2() {
       [[ "$st" == none ]] && continue
       grep -qE "^\|[[:space:]]*${bt}${st}${bt}[[:space:]]*\|" "$labels" || echo "invalid: labels doc does not map status $st"
     done < <(yq '.statuses | keys | .[]' "$FACTORY_STEPS_YAML")
-    if [[ "$t" == local ]] && grep -qE "^\|[[:space:]]*${bt}[^${bt}]+${bt}[[:space:]]*\|[[:space:]]*${bt}[^${bt}]+${bt}[[:space:]]*\|[[:space:]]*[^|[:space:]]" "$labels"; then
+    if [[ "$t" == local ]] && awk '
+      BEGIN { bt = sprintf("%c", 96); row = "^[ \t]*[|][ \t]*" bt "[^" bt "]+" bt "[ \t]*[|][ \t]*" bt "[^" bt "]+" bt "[ \t]*[|]" }
+      $0 ~ /^[ \t]*[|][ \t|:-]*$/ { next }
+      $0 !~ row && /^[ \t]*[|]/ { n = split($0, c, "|"); h = c[4]; gsub(/[ \t`]/, "", h); mirror = (n >= 4 && tolower(h) == "trackerstatus"); next }
+      mirror && $0 ~ (row "[ \t]*[^| \t]") { found = 1 }
+      END { exit !found }' "$labels"; then
       echo "invalid: local tracker supports no tracker status column in the labels doc"
     fi
   fi

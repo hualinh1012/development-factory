@@ -15,15 +15,21 @@ _ws() {  # a v2 workspace in $D with one repo
 
 test_labels_two_columns_unchanged() {
   _ws
-  assert_eq "{}" "$(_py "
-t = open('$FACTORY_ROOT/templates/workspace-skeleton/.factory/labels.md').read()
-labels, found, ts = config.parse_labels_doc(t)
-print(ts)")"
-  assert_eq "needs-triage size:XS" "$(_py "
-t = open('$FACTORY_ROOT/templates/workspace-skeleton/.factory/labels.md').read()
-labels, found, ts = config.parse_labels_doc(t)
-print(labels['triage'], labels['size:XS'])")"
+  # a pure two-column doc: a row with trailing text and no closing pipe, one with trailing spaces
+  local doc="$T/two.md"
+  printf '%s\n' '| Factory status | Label |' '|---|---|' '| `triage` | `needs-me` |' '| `designing` | `designing` | note' '| `S` | `size:small` |   ' > "$doc"
+  assert_eq "needs-me designing size:small {} {'triage': 'needs-me', 'designing': 'designing', 'S': 'size:small'}" "$(_py "
+labels, found, ts = config.parse_labels_doc(open('$doc').read())
+print(labels['triage'], labels['designing'], labels['size:S'], ts, found)")"
   assert_eq "{}" "$(_py "print(config.Workspace('$D').tracker_status)")"
+}
+
+test_labels_third_column_needs_tracker_status_header() {
+  local a="$(mktmp)/a.md" b="$(mktmp)/b.md"
+  printf '%s\n' '| Factory status | Label | Notes |' '|---|---|---|' '| `designing` | `designing` | some description |' > "$a"
+  printf '%s\n' '| Factory status | Label | ` tracker STATUS ` |' '|---|---|---|' '| `designing` | `designing` | In Progress |' > "$b"
+  assert_eq "{}" "$(_py "print(config.parse_labels_doc(open('$a').read())[2])")"
+  assert_eq "{'designing': 'In Progress'}" "$(_py "print(config.parse_labels_doc(open('$b').read())[2])")"
 }
 
 test_labels_third_column() {
@@ -72,8 +78,10 @@ test_validate_rejects_local_board_and_status_column() {
   yq -i '.tracker.board = {"project":"o/1"}' "$D/.factory/repos.yaml"
   assert_contains "$(validate_workspace "$D" || true)" "local tracker supports no board"
   yq -i 'del(.tracker.board)' "$D/.factory/repos.yaml"
-  sed -i 's/^| `designing` | `designing` |/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
+  sed -i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
   assert_contains "$(validate_workspace "$D" || true)" "local tracker supports no tracker status column"
+  sed -i 's/| Tracker status |/| Notes |/' "$D/.factory/labels.md"
+  assert_eq "" "$(validate_workspace "$D" || true)"
 }
 
 test_validate_jira_github_and_repo_fields() {
