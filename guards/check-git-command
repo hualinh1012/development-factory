@@ -41,6 +41,7 @@ def split_segments(text):
     text = text.replace("\n", " ; ")
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lex.whitespace_split = True
+    lex.commenters = ""  # `echo a#b; git push -f` must still see the second command
     seg = []
     try:
         tokens = list(lex)
@@ -96,6 +97,8 @@ class Checker:
             self.segment(seg, depth)
 
     def segment(self, argv, depth):
+        if os.environ.get("FACTORY_RUN") == "1" and any(os.path.basename(t) == "xargs" for t in argv) and                 any(os.path.basename(t) == "glab" for t in argv):
+            deny("glab may not be run through xargs in factory runs (its arguments cannot be checked)")
         argv = unwrap(argv)
         if not argv:
             return
@@ -166,16 +169,24 @@ class Checker:
 
     @staticmethod
     def glab_method(args):
-        """The HTTP method a `glab api` call uses (explicit -X/--method, else GET)."""
-        method = None
+        """The HTTP method a `glab api` call uses ('' when none given); ambiguous methods are denied."""
+        methods, skip = [], False
         for i, a in enumerate(args):
-            if a in ("-X", "--method") and i + 1 < len(args):
-                method = args[i + 1]
+            if skip:
+                skip = False
+            elif a in ("-X", "--method"):
+                if i + 1 < len(args):
+                    methods.append(args[i + 1].upper())
+                skip = True
+            elif a in ("-f", "-F", "-H", "--field", "--raw-field", "--header", "--input", "--hostname"):
+                skip = True
             elif a.startswith("--method="):
-                method = a.split("=", 1)[1]
+                methods.append(a.split("=", 1)[1].upper())
             elif a.startswith("-X") and len(a) > 2:
-                method = a[2:]
-        return (method or "").upper()
+                methods.append(a[2:].upper())
+        if len(set(methods)) > 1:
+            deny("glab api with conflicting methods is not allowed in factory runs")
+        return methods[0] if methods else ""
 
     @classmethod
     def strip_value_flags(cls, args):
@@ -206,8 +217,8 @@ class Checker:
         return vals
 
     def check_body(self, text, what):
-        if text is None or text == "-" or text.startswith("@"):
-            deny(f"glab {what} body must be given inline so it can be checked in factory runs")
+        if text is None or text == "-" or text.startswith("@") or "$" in text or "`" in text or "{}" in text:
+            deny(f"glab {what} body must be a plain inline literal (no $, backticks, {{}} or files) so it can be checked in factory runs")
         # split_segments turns newlines into " ; " even inside quotes, so treat that as a line break too
         if self.QUICK.search(text.replace(" ; ", "\n")):
             deny(f"GitLab quick actions (a line starting with /) are not allowed in {what}; they can merge, label or close")
@@ -274,7 +285,8 @@ class Checker:
                 deny("glab api file-backed fields cannot be checked and are not allowed in factory runs")
             if re.sub(r"^.*\[(.*)\]$", r"\1", name.strip()) in self.BODY_NAMES:
                 self.check_body(val, "api body")
-        path = unquote_twice(paths[0] if paths else "").split("?", 1)[0].rstrip("/")
+        raw = unquote_twice(paths[0] if paths else "")
+        path = re.split(r"[?#]", raw, 1)[0].rstrip("/")
         if "graphql" in path:
             deny("glab api graphql is not allowed in factory runs")
         method = self.glab_method(args)
@@ -283,6 +295,8 @@ class Checker:
         method = method or "POST"
         if method == "GET" and not fields:
             return
+        if "?" in raw or "#" in raw:
+            deny("glab api writes may not carry a query string or fragment in factory runs")
         if method == "POST" and (path.endswith("/notes") or re.fullmatch(r"/?(api/v4/)?projects/[^/]+/merge_requests", path)):
             return
         deny("glab api writes other than MR notes and MR creation are not allowed in factory runs")

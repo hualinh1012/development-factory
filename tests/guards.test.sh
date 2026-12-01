@@ -228,3 +228,38 @@ test_glab_api_merge_url_encoded_denied() {
   assert_exit 2 _git_cmd "glab api -X PUT projects/1/merge_requests/%32/merge"
   assert_exit 2 _git_cmd "glab api -X PUT projects/1/merge_requests/2%2Fmerge"
 }
+
+# ---- glab bypasses, round 2 (R12/R13)
+test_glab_runtime_built_body_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab mr note 2 -m \$'ok
+/approve'"
+  assert_exit 2 _run_cmd 'glab mr note 2 -m "$(printf "\n/merge")"'
+  assert_exit 2 _run_cmd 'glab mr note 2 -m "$B"'
+  assert_exit 2 _run_cmd 'glab api -X POST projects/1/merge_requests/2/notes -f "body=$B"'
+  assert_exit 2 _run_cmd 'glab mr create --title t -d "$X"'
+  assert_exit 2 _run_cmd 'printf /merge | xargs -I{} glab mr note 2 -m {}'
+  assert_exit 2 _run_cmd 'echo x | xargs glab mr view'
+}
+test_glab_api_query_on_write_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api -X POST 'projects/1/merge_requests/2/notes?body=/merge'"
+  assert_exit 0 _run_cmd "glab api 'projects/1/merge_requests/2/notes?per_page=5'"
+}
+test_glab_api_fragment_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api -X POST 'projects/1/repository/commits#/notes' -f branch=main"
+  assert_exit 2 _run_cmd "glab api -X POST 'projects/1/merge_requests/2/notes#x' -f body=hi"
+}
+test_glab_api_method_spoof_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api -X PUT 'projects/1/issues/5#/notes' -f labels=done -f --method=POST"
+  assert_exit 2 _run_cmd "glab api -X PUT projects/1/issues/5 -H --method=GET"
+  assert_exit 2 _run_cmd "glab api -X GET --method POST projects/1/merge_requests/2/notes -f body=hi"
+}
+test_hash_in_word_does_not_hide_commands() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "echo a#b; git push --force origin feat"
+  assert_exit 2 _git_cmd "echo a#b; glab mr merge 1"
+  assert_exit 2 _git_cmd "echo a#b; gh pr merge 1"
+}
