@@ -181,7 +181,7 @@ class Worker:
         for name, path, r, host in own:
             if name == "github" and tracker_type in ("github", "local"):
                 continue   # as before: GitHub tracker links PRs itself; a local ticket's "#n" says nothing on GitHub
-            urls += host.search_prs(path, self.tracker.ref(ticket["id"]).lstrip("#"))
+            urls += host.search_prs(path, self.tracker.ref(ticket["id"]))   # `#12` stays a number, not a word
         if tracker_type == "github":
             urls += [u for u in githost.linked_prs(self.ws.tracker_cfg["repo"], ticket["id"]) if is_own(u)]
         out = []

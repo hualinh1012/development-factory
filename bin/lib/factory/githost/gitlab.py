@@ -79,14 +79,23 @@ class GitLabHost(GitHost):
         return p
 
     def search_prs(self, repo_path, ref):
-        """URLs of the project's MRs (any state) whose source branch or title names `ref`, not as the start of a longer number."""
-        out = _glab("mr", "list", "-R", repo_path, "--search", ref, "--all", "--output", "json")
+        """URLs of the project's MRs (any state) whose source branch or title names `ref`. A key (`EX-12`)
+        matches anywhere but as the start of a longer number; a number (`#12`, a GitHub issue) matches only
+        `#12` in the title, or a whole branch segment `12` (`12-fix`, `ai/12_x`), never `1.12` or `release-12`."""
+        num = re.fullmatch(r"#?(\d+)", str(ref).strip())
+        n = num.group(1) if num else None
+        out = _glab("mr", "list", "-R", repo_path, "--search", n or ref, "--all", "--output", "json")
         # --search reads titles and descriptions only, so also scan the project's recent MRs for the source branch
         recent = _api(f"projects/{quote(repo_path, safe='')}/merge_requests?state=all&per_page=100&order_by=updated_at")
-        word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(ref)}(?![0-9])", re.I)
+        if n:
+            title_re = re.compile(rf"(?<![\w&])#{n}(?![0-9])")
+            branch_re = re.compile(rf"(?:^|/){n}(?:[-_/]|$)")
+        else:
+            title_re = branch_re = re.compile(rf"(?<![A-Za-z0-9]){re.escape(ref)}(?![0-9])", re.I)
         res = []
         for m in [*_json(out), *recent]:
-            if (word.search(m.get("source_branch") or "") or word.search(m.get("title") or "")) and m["web_url"] not in res:
+            if (branch_re.search(m.get("source_branch") or "") or title_re.search(m.get("title") or "")) \
+                    and m["web_url"] not in res:
                 res.append(m["web_url"])
         return res
 
