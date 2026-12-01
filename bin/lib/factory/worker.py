@@ -138,19 +138,42 @@ class Worker:
         return out
 
     def find_prs(self, ticket):
-        """PRs a person made for this ticket: linked on the git host, or named in a person's comment.
-        Only PRs in the product's own repos count."""
-        own = {m.group(1).lower() for r in self.ws.repos_yaml.get("repos") or []
-               for m in [re.match(r"https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$", r.get("url") or "")] if m}
+        """PRs a person made for this ticket: named in a person's comment, or found on the git host (linked
+        for GitHub tracker + GitHub host, else searched by the ticket's ref). Only the product's own repos count."""
+        own = []   # (host name, lowercased repo path, repo config)
+        for r in self.ws.repos_yaml.get("repos") or []:
+            m = re.match(r"^https?://[^/]+/(.+?)(?:\.git)?/?$", r.get("url") or "", re.I)
+            try:
+                host = githost.for_repo(r)
+            except (config.ConfigError, githost.GitHostError):
+                continue
+            if m:
+                own.append((host.name, m.group(1).lower(), r, host))
+        keys = {(n, p) for n, p, _, _ in own}
+
+        def is_own(url):
+            try:
+                host = githost.for_url(url)
+            except githost.GitHostError:
+                return False
+            parsed = host.parse_pr_url(url)
+            return bool(parsed) and (host.name, parsed[0].lower()) in keys
+
         urls = []
         for c in ticket.get("comments", []):
             if not markers.parse(c.get("body", "")):
-                urls += re.findall(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", c.get("body", ""))
-        if self.ws.tracker_cfg.get("type") == "github":
-            urls += githost.linked_prs(self.ws.tracker_cfg["repo"], ticket["id"])
+                urls += [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\]\"']+", c.get("body", ""))]
+        urls = [u for u in urls if is_own(u)]
+        tracker_type = self.ws.tracker_cfg.get("type")
+        for name, path, r, host in own:
+            if name == "github" and tracker_type in ("github", "local"):
+                continue   # as before: GitHub tracker links PRs itself; a local ticket's "#n" says nothing on GitHub
+            urls += host.search_prs(path, self.tracker.ref(ticket["id"]).lstrip("#"))
+        if tracker_type == "github":
+            urls += [u for u in githost.linked_prs(self.ws.tracker_cfg["repo"], ticket["id"]) if is_own(u)]
         out = []
         for u in urls:
-            if u.split("/pull/")[0].replace("https://github.com/", "").lower() in own and u not in out:
+            if u not in out:
                 out.append(u)
         return out
 

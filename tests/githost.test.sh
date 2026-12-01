@@ -138,3 +138,32 @@ test_gitlab_glab_failure_raises() {
   _gl_setup; touch "$T/glab/fail"
   assert_contains "$(_gl 'h.mark_ready(U)' 2>&1 || true)" "GitHostError"
 }
+
+# --- Worker.find_prs on every pairing ---
+_fp() {  # _fp <tracker type> <ticket json>: find_prs with a stub workspace and tracker
+  PATH="$T/bin:$PATH" python3 -I -c "
+import sys, json; sys.path.insert(0,'$FACTORY_ROOT/bin/lib')
+from factory.worker import Worker
+class Ref:
+    def ref(self, tid): return 'EX-%s' % tid if '$1' == 'jira' else '#%s' % tid
+class WS: pass
+w = object.__new__(Worker); w.tracker = Ref(); w.ws = WS()
+w.ws.tracker_cfg = {'type': '$1', 'repo': 'o/r'}
+w.ws.repos_yaml = {'repos': [{'name': 'p', 'url': 'https://gitlab.com/a/b/c/proj.git'}, {'name': 'g', 'url': 'https://github.com/o/r'}]}
+print(*w.find_prs(json.loads('''$2''')))"
+}
+
+test_find_prs_jira_gitlab() {
+  _gl_setup
+  echo '[{"web_url":"https://gitlab.com/a/b/c/proj/-/merge_requests/1","source_branch":"ai/EX-12-fix","title":"t"},{"web_url":"https://gitlab.com/a/b/c/proj/-/merge_requests/2","source_branch":"ai/EX-123-other","title":"t"}]' > "$T/glab/mr_list.json"
+  printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/1" "$(_fp jira '{"id":"12","comments":[]}')"
+}
+
+test_find_prs_comment_gitlab_url() {
+  _gl_setup
+  printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+  local body='see https://gitlab.com/a/b/c/proj/-/merge_requests/7. and https://gitlab.com/other/x/-/merge_requests/9'
+  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" \
+    "$(_fp jira "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+}
