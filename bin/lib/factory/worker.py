@@ -154,7 +154,7 @@ class Worker:
         if not all(u.startswith("https://") for u in prs):
             return None, None
         links = {"prs": prs}
-        infos = [(u, githost.pr_info(u)) for u in prs]
+        infos = [(u, githost.for_url(u).pr_info(u)) for u in prs]
         live = [(u, i) for u, i in infos if i["state"] != "CLOSED"]
         if not live:
             return {"label": "needs-human", "outcome": "to-human", "links": links,
@@ -297,17 +297,17 @@ class Worker:
         read a PR also get its reviews, comments and inline threads as pr-review.json."""
         src = self.ws.repo_dir(info["repo"])
         base = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
-        url, pr = None, None
+        url, pr, pr_url = None, None, None
         if self.step in ("L5", "L6", "L7"):
             url = self.review_pr or self.pr_of(ticket)
             urls = [u for u in self.prs_of(ticket) if u != url] if self.step == "L7" else []
             recs = []
             for u in ([url] if url else []) + urls:
                 if u.startswith("https://"):
-                    i = githost.pr_info(u)
-                    pr = pr or i
+                    i = githost.for_url(u).pr_info(u)
+                    pr, pr_url = pr or i, pr_url or u
                     recs.append({"pr": u, "head": i["head"], "reviews": i["reviews"], "comments": i["comments"],
-                                 "threads": githost.review_threads(u)})
+                                 "threads": githost.for_url(u).review_threads(u)})
             if recs:
                 with open(os.path.join(info["result_dir"], "pr-review.json"), "w") as f:
                     json.dump(recs[0] if len(recs) == 1 else dict(recs[0], others=recs[1:]), f, indent=1)
@@ -315,7 +315,8 @@ class Worker:
                 if self.step == "L5":
                     info["prs"] = self.prs_of(ticket) or self.find_prs(ticket)
         at_head = pr and self.step in ("L5", "L6")
-        sha = workdir.resolve(src, base, pr["number"] if at_head else None)
+        sha = workdir.resolve(src, base, pr["number"] if at_head else None,
+                              pr_ref=githost.for_url(pr_url).pr_ref(pr["number"]) if at_head else None)
         info.update(base=base, repo_dir=src, pr_branch=pr["branch"] if at_head else None)
         info["folder"] = workdir.add(src, os.path.join(rd, "tree"), sha)
 
@@ -427,8 +428,8 @@ class Worker:
             raise StepError("in-review needs links.pr")
         if self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://"):
             try:  # factory PRs are never drafts: a person must be able to merge an approved one as it is
-                if githost.pr_info(r["links"]["pr"])["draft"]:
-                    githost.mark_ready(r["links"]["pr"])
+                if githost.for_url(r["links"]["pr"]).pr_info(r["links"]["pr"])["draft"]:
+                    githost.for_url(r["links"]["pr"]).mark_ready(r["links"]["pr"])
             except githost.GitHostError as e:
                 raise StepError(f"could not mark the PR ready for review: {e}") from e
         if self.step == "L5" and lab in ("approved", "changes-requested"):
@@ -443,7 +444,7 @@ class Worker:
                 raise StepError("no PR to attach the verdict to")
             r.setdefault("links", {})["pr"] = pr
             if pr.startswith("https://"):
-                head = githost.pr_info(pr)["head"]
+                head = githost.for_url(pr).pr_info(pr)["head"]
                 if head != v["sha"]:
                     raise StepError(f"verdict is for {v['sha'][:7]} but the PR head is {str(head)[:7]}")
         for i, c in enumerate(r.get("create_tickets") or []):
@@ -496,7 +497,7 @@ class Worker:
             r["links"]["prs"] = info.get("prs") or None
             if pr.startswith("https://"):
                 if lab == "changes-requested":
-                    hits = self.protected_hits(githost.pr_info(pr), info.get("repo"))
+                    hits = self.protected_hits(githost.for_url(pr).pr_info(pr), info.get("repo"))
                     if hits:
                         lab, r["outcome"] = "needs-human", "to-human"
                         notes.append(f"The PR touches paths agents may not edit ({', '.join(hits[:3])}), so the "
@@ -513,7 +514,8 @@ class Worker:
             extra["verdict"] = r["verdict"]
             pr = r["links"]["pr"]
             if pr.startswith("https://"):
-                githost.comment(pr, f"**Factory verdict:** {r['verdict']['value']} on `{r['verdict']['sha'][:7]}` "
+                githost.for_url(pr).comment(
+                    pr, f"**Factory verdict:** {r['verdict']['value']} on `{r['verdict']['sha'][:7]}` "
                                     f"(run `{self.run}`)\n" + markers.fmt(
                                         "verdict", value=r["verdict"]["value"], sha=r["verdict"]["sha"],
                                         risk=r["verdict"].get("merge_risk"), run=self.run))
@@ -550,7 +552,7 @@ class Worker:
                 "created": created}
 
     def _needs_review(self, url):
-        i = githost.pr_info(url)
+        i = githost.for_url(url).pr_info(url)
         v = self.verdict(i)
         return i["state"] == "OPEN" and not (v and v.get("value") == "approve" and v.get("sha") == i["head"])
 
@@ -626,7 +628,7 @@ class Worker:
     def prs_route(self, prs):
         """`pr_route` for a ticket with one or more PRs: the first that isn't ready decides, and the ticket is
         `merged` when all are. Returns (result or None, [(url, info)] still open)."""
-        infos = [(u, githost.pr_info(u)) for u in prs if u.startswith("https://")]
+        infos = [(u, githost.for_url(u).pr_info(u)) for u in prs if u.startswith("https://")]
         if len(infos) > 1:      # a closed PR beside live ones was replaced, not refused
             infos = [x for x in infos if x[1]["state"] != "CLOSED"] or infos
         open_ = [(u, i) for u, i in infos if i["state"] != "MERGED"]
@@ -650,7 +652,7 @@ class Worker:
             return r
         for u, info in open_:
             if info["draft"]:
-                githost.mark_ready(u)
+                githost.for_url(u).mark_ready(u)
         if any(i["checks"] and not githost.checks_green(i) for _, i in open_):
             wait["summary"] += " Checks are still running."
         return dict(wait, links={"pr": pr})
@@ -667,7 +669,7 @@ class Worker:
         if len(open_) > 1:
             return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
                     "summary": "A person must merge: the ticket has more than one open PR."}
-        pr, info = open_[0] if open_ else (pr, githost.pr_info(pr))
+        pr, info = open_[0] if open_ else (pr, githost.for_url(pr).pr_info(pr))
         if not os.environ.get("FACTORY_SIGNING_KEY"):
             why.append("no signing key, so the factory verdict can't be trusted")
         verdicts = [(c, m) for c in info["comments"] for m in markers.parse(c["body"])
@@ -693,7 +695,7 @@ class Worker:
         # BR-8: no human comment unresolved. Review threads have a resolved state; PR comments
         # don't, so a person's comment after the verdict counts as open until L5 reviews again.
         try:
-            open_threads = [t for t in githost.unresolved_threads(pr) if t["author"] != bot]
+            open_threads = [t for t in githost.for_url(pr).unresolved_threads(pr) if t["author"] != bot]
             if open_threads:
                 who = sorted({t["author"] for t in open_threads})
                 why.append(f"{len(open_threads)} unresolved review thread(s) from {', '.join(who)}")
@@ -707,8 +709,8 @@ class Worker:
             return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
                     "summary": "A person must merge: " + "; ".join(why) + "."}
         if info["draft"]:
-            githost.mark_ready(pr)
-        githost.merge(pr, info["head"])
+            githost.for_url(pr).mark_ready(pr)
+        githost.for_url(pr).merge(pr, info["head"])
         return {"label": "merged", "outcome": "handed-on", "links": {"pr": pr},
                 "summary": f"Merged {pr} at `{info['head'][:7]}` under the product's factory merge policy."}
 
@@ -723,7 +725,7 @@ class Worker:
         sha = workdir.resolve(src, base)
         at = f"{base}@{sha[:7]}"
         for pr in self.prs_of(ticket) or self.find_prs(ticket):
-            merged = githost.pr_info(pr)["merge_commit"] if pr.startswith("https://") else None
+            merged = githost.for_url(pr).pr_info(pr)["merge_commit"] if pr.startswith("https://") else None
             if merged and subprocess.run(["git", "-C", src, "merge-base", "--is-ancestor", merged, sha],
                                          capture_output=True).returncode != 0:
                 raise StepError(f"{at} does not contain {merged[:7]}, the merge of {pr}")
