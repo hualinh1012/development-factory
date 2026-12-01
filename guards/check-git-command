@@ -35,31 +35,70 @@ def short_cluster(arg):
     return set(arg[1:]) if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 else set()
 
 
-def split_segments(text):
-    """Yield token lists for each simple command in `text`."""
-    # treat newlines and grouping/substitution syntax as command separators
-    text = text.replace("\n", " ; ")
-    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
-    lex.whitespace_split = True
-    lex.commenters = ""  # `echo a#b; git push -f` must still see the second command
-    seg = []
-    try:
-        tokens = list(lex)
-    except ValueError:
-        tokens = text.split()
-    for tok in tokens:
-        if tok and set(tok) <= set(";&|()"):
-            if seg:
-                yield seg
-            seg = []
-        elif tok in ("{", "}"):
-            if seg:
-                yield seg
-            seg = []
+def raw_split(text):
+    """Split `text` at unquoted ; & | ( ) and newlines, keeping each raw piece."""
+    parts, cur, q, i = [], [], None, 0
+    while i < len(text):
+        c = text[i]
+        if q == "'":
+            cur.append(c)
+            q = None if c == "'" else q
+        elif c == "\\" and i + 1 < len(text):
+            cur.append(text[i:i + 2])
+            i += 1
+        elif q == '"':
+            cur.append(c)
+            q = None if c == '"' else q
+        elif c in "'\"":
+            q = c
+            cur.append(c)
+        elif c in ";&|()\n":
+            parts.append("".join(cur))
+            cur = []
         else:
-            seg.append(tok)
-    if seg:
-        yield seg
+            cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return parts
+
+
+def expands_outside_single_quotes(raw):
+    """True when `raw` has a `$` or backtick the shell would expand (not in single quotes or escaped)."""
+    q, i = None, 0
+    while i < len(raw):
+        c = raw[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            i += 1
+        elif c in "$`":
+            return True
+        elif c in "'\"":
+            q = c if q is None else (None if q == c else q)
+        i += 1
+    return False
+
+
+def split_segments(text):
+    """Yield (token list, raw text) for each simple command in `text`."""
+    segments = []
+    try:
+        for raw in raw_split(text):
+            toks = shlex.split(raw, comments=False, posix=True)
+            segments.append((toks, raw))
+    except ValueError:  # unbalanced quotes: fall back to a crude split that over-denies
+        segments = [(re.sub(r"[\"']", " ", raw).split(), raw) for raw in re.split(r"[;&|()\n]", text)]
+    for toks, raw in segments:
+        seg = []
+        for tok in toks:
+            if tok in ("{", "}"):
+                if seg:
+                    yield seg, raw
+                seg = []
+            else:
+                seg.append(tok)
+        if seg:
+            yield seg, raw
 
 
 def unwrap(argv):
@@ -73,8 +112,19 @@ def unwrap(argv):
             w = os.path.basename(argv[0])
             argv, changed = argv[1:], True
             while argv and argv[0].startswith("-"):
+                if w == "env" and (argv[0] in ("-S", "--split-string") or argv[0].startswith("--split-string=") or
+                                   (argv[0].startswith("-S") and not argv[0].startswith("--"))):
+                    val = argv[0].split("=", 1)[1] if argv[0].startswith("--split-string=") else \
+                        (argv[1] if argv[0] in ("-S", "--split-string") and len(argv) > 1 else argv[0][2:])
+                    rest = argv[2:] if argv[0] in ("-S", "--split-string") else argv[1:]
+                    try:
+                        argv = shlex.split(val) + rest
+                    except ValueError:
+                        argv = val.split() + rest
+                    break
                 takes = (w == "nice" and argv[0] == "-n") or (w == "env" and argv[0] in ("-u", "-C")) or \
-                        (w in ("timeout", "xargs") and argv[0] in ("-s", "-k", "-n", "-I", "-P", "-L"))
+                        (w == "timeout" and argv[0] in ("-s", "-k")) or \
+                        (w == "xargs" and argv[0] in ("-s", "-n", "-I", "-P", "-L", "-d", "-a", "-E"))
                 argv = argv[2:] if takes else argv[1:]
             if w == "timeout" and argv and re.match(r"^\d", argv[0]):
                 argv = argv[1:]
@@ -84,6 +134,7 @@ def unwrap(argv):
 class Checker:
     def __init__(self):
         self.cwd = os.getcwd()
+        self.expands = False
 
     def analyze(self, text, depth=0):
         if depth > MAX_DEPTH:
@@ -93,11 +144,13 @@ class Checker:
             body = inner[0] or inner[1]
             if body.strip():
                 self.analyze(body, depth + 1)
-        for seg in split_segments(text):
-            self.segment(seg, depth)
+        for seg, raw in split_segments(text):
+            self.segment(seg, depth, raw)
 
-    def segment(self, argv, depth):
-        if os.environ.get("FACTORY_RUN") == "1" and any(os.path.basename(t) == "xargs" for t in argv) and                 any(os.path.basename(t) == "glab" for t in argv):
+    def segment(self, argv, depth, raw=""):
+        self.expands = expands_outside_single_quotes(raw)
+        names = [os.path.basename(t) for t in argv]
+        if os.environ.get("FACTORY_RUN") == "1" and "xargs" in names and "glab" in names:
             deny("glab may not be run through xargs in factory runs (its arguments cannot be checked)")
         argv = unwrap(argv)
         if not argv:
@@ -108,6 +161,15 @@ class Checker:
             self.cwd = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
             return
         self.check_adapter(argv)
+        if prog == "eval":
+            self.analyze(" ".join(argv[1:]), depth + 1)
+            return
+        if prog == "find":
+            self.find_exec(argv, depth, raw)
+            return
+        if prog == "parallel":
+            self.parallel(argv, depth, raw)
+            return
         if prog in SHELLS:
             for i, a in enumerate(argv[1:], 1):
                 if a.startswith("-") and "c" in a.lstrip("-") and i + 1 < len(argv):
@@ -122,6 +184,34 @@ class Checker:
             return
         if prog == "git":
             self.check_git(argv[1:])
+
+    def find_exec(self, argv, depth, raw):
+        """`find ... -exec CMD ;` runs CMD: check it as a command of its own."""
+        i = 0
+        while i < len(argv):
+            if argv[i] in ("-exec", "-execdir", "-ok", "-okdir"):
+                j = i + 1
+                while j < len(argv) and argv[j] not in (";", "+"):
+                    j += 1
+                if j > i + 1:
+                    self.segment(argv[i + 1:j], depth + 1, raw)
+                i = j
+            i += 1
+
+    def parallel(self, argv, depth, raw):
+        """`parallel [opts] CMD ::: args` runs CMD: check it; deny if it hides git/gh/glab."""
+        args = argv[1:]
+        end = next((k for k, a in enumerate(args) if a.startswith(":::")), len(args))
+        args = args[:end]
+        k = 0
+        while k < len(args) and args[k].startswith("-"):
+            k += 2 if args[k] in ("-j", "-n", "-N", "-S", "-a", "-L", "-P", "--jobs", "--sshlogin", "--arg-file",
+                                  "--max-args", "--delimiter", "-d") else 1
+        cmd = args[k:]
+        if cmd and os.path.basename(cmd[0]) in ("git", "gh", "glab", "env", "eval", "find", *SHELLS, *WRAPPERS):
+            self.segment(cmd, depth + 1, raw)
+        elif any(os.path.basename(a) in ("git", "gh", "glab") for a in cmd):
+            deny("parallel command names git/gh/glab but cannot be parsed")
 
     def check_adapter(self, argv):
         """Agents never call trackers/<type>/adapter in a run (cwd-aware, looks through interpreters)."""
@@ -166,6 +256,33 @@ class Checker:
     VALUE_FLAGS = ("-R", "--repo", "--hostname", "-g", "--group")
     QUICK = re.compile(r"^\s*/[A-Za-z]", re.M)
     BODY_NAMES = {"body", "note", "description", "title"}
+
+    @staticmethod
+    def expand_api_clusters(args):
+        """Expand short-flag clusters (`-iXPUT`, `-if body=x`) into separate flags and values."""
+        out, i = [], 0
+        while i < len(args):
+            a = args[i]
+            i += 1
+            if not a.startswith("-") or a.startswith("--") or len(a) <= 2:
+                out.append(a)
+                continue
+            body = a[1:]
+            while body:
+                c, body = body[0], body[1:]
+                if c == "i":
+                    continue
+                if c in "XfFH":
+                    if body:
+                        val = body[1:] if body.startswith("=") else body
+                    elif i < len(args):
+                        val, i = args[i], i + 1
+                    else:
+                        val = ""
+                    out += ["-" + c, val]
+                    break
+                deny(f"glab api flag -{c} cannot be checked in factory runs")
+        return out
 
     @staticmethod
     def glab_method(args):
@@ -217,8 +334,8 @@ class Checker:
         return vals
 
     def check_body(self, text, what):
-        if text is None or text == "-" or text.startswith("@") or "$" in text or "`" in text or "{}" in text:
-            deny(f"glab {what} body must be a plain inline literal (no $, backticks, {{}} or files) so it can be checked in factory runs")
+        if text is None or text == "-" or text.startswith("@") or (self.expands and ("$" in text or "`" in text)):
+            deny(f"glab {what} body must be a plain inline literal (no shell expansion or files) so it can be checked in factory runs")
         # split_segments turns newlines into " ; " even inside quotes, so treat that as a line break too
         if self.QUICK.search(text.replace(" ; ", "\n")):
             deny(f"GitLab quick actions (a line starting with /) are not allowed in {what}; they can merge, label or close")
@@ -258,7 +375,7 @@ class Checker:
             deny("in factory runs glab may only: mr create|view|diff|note, ci status|view, api (read, notes, MR creation)")
 
     def check_glab_api_in_run(self, args):
-        rest = args[args.index("api") + 1:]
+        rest = self.expand_api_clusters(args[args.index("api") + 1:])
         paths, fields, skip, unreadable = [], [], False, False
         for j, a in enumerate(rest):
             if skip:
@@ -289,7 +406,7 @@ class Checker:
         path = re.split(r"[?#]", raw, 1)[0].rstrip("/")
         if "graphql" in path:
             deny("glab api graphql is not allowed in factory runs")
-        method = self.glab_method(args)
+        method = self.glab_method(rest)
         if not method and not fields:
             return
         method = method or "POST"

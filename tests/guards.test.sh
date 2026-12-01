@@ -263,3 +263,42 @@ test_hash_in_word_does_not_hide_commands() {
   assert_exit 2 _git_cmd "echo a#b; glab mr merge 1"
   assert_exit 2 _git_cmd "echo a#b; gh pr merge 1"
 }
+
+# ---- round 3 (R14)
+test_glab_api_short_clusters_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api projects/1/merge_requests/2/notes -if body=/merge"
+  assert_exit 2 _run_cmd "glab api -iXPUT 'projects/1/issues/5?state_event=close'"
+  assert_exit 2 _run_cmd "glab api -iXPUT projects/1/issues/5"
+  assert_exit 2 _run_cmd "glab api -iz projects/1/issues/5"
+  assert_exit 0 _run_cmd "glab api -i projects/1/merge_requests/2"
+  assert_exit 0 _run_cmd "glab api -iXPOST projects/1/merge_requests/2/notes -fbody=hi"
+}
+test_wrappers_hide_nothing() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "eval 'gh pr merge 1'"
+  assert_exit 2 _git_cmd 'eval "git push --force origin feat"'
+  assert_exit 2 _git_cmd "env -S 'glab mr merge 1'"
+  assert_exit 2 _git_cmd "env --split-string='gh pr merge 1'"
+  assert_exit 2 _git_cmd "find . -exec gh pr merge 1 \;"
+  assert_exit 2 _git_cmd "find . -execdir glab mr merge 1 \;"
+  assert_exit 2 _git_cmd "find . -ok git push --force origin feat \;"
+  assert_exit 2 _git_cmd "find . -okdir gh pr merge 1 +"
+  assert_exit 2 _git_cmd "parallel glab mr merge ::: 1"
+  assert_exit 2 _git_cmd "parallel -j2 gh pr merge {} ::: 1 2"
+  assert_exit 2 _git_cmd "xargs -d , git push --force origin feat"
+  assert_exit 2 _git_cmd "echo 1 | xargs -d , gh pr merge"
+  assert_exit 2 _git_cmd "echo 1 | xargs -E eof -a f glab mr merge"
+  assert_exit 0 _git_cmd "find . -name '*.go' -exec ls {} \;"
+  assert_exit 0 _git_cmd "eval 'echo hi'"
+  assert_exit 0 _git_cmd "echo 1 | xargs -d , echo"
+}
+test_glab_body_expansion_follows_quoting() {
+  _repo_with_origin
+  assert_exit 0 _run_cmd "glab mr create -t \"feat: x\" -d 'Uses \`foo\` helper'"
+  assert_exit 0 _run_cmd "glab mr create -t t -d 'costs \$5'"
+  assert_exit 0 _run_cmd "glab mr note 2 -m 'literal {} and \$HOME'"
+  assert_exit 2 _run_cmd "glab mr create -t t -d \"costs \$5\""
+  assert_exit 2 _run_cmd "glab mr create -t t -d \"Uses \`foo\` helper\""
+  assert_exit 2 _run_cmd "glab mr create -t t -d \$X"
+}
