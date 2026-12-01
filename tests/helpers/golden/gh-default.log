@@ -1,0 +1,11 @@
+issue list -R o/r --state open --limit 500 --json number,title,labels,state,createdAt,updatedAt
+issue view 1 -R o/r --json number,title,labels,state,createdAt,updatedAt,body,url,comments
+label list -R o/r --limit 500 --json name
+label create designing -R o/r --force
+issue edit 1 -R o/r --add-label designing
+issue view 1 -R o/r --json number,title,labels,state,createdAt,updatedAt,body,url,comments
+label list -R o/r --limit 500 --json name
+label create done -R o/r --force
+issue edit 1 -R o/r --add-label done
+issue edit 1 -R o/r --remove-label designing
+issue close 1 -R o/r --reason completed

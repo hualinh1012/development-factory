@@ -45,6 +45,16 @@ def disclosed(text):
     return f"{DISCLAIMER}\n\n{body}"
 
 
+def with_mirror_log(tracker, summary):
+    """`summary` plus the tracker-status mirror failures not reported yet (the mirror is best effort)."""
+    log = getattr(tracker, "mirror_log", None)
+    if not log:
+        return summary
+    lines = list(log)
+    del log[:]
+    return (summary + "\n\n" + "\n".join(lines)).strip()
+
+
 class StepError(Exception):
     pass
 
@@ -523,12 +533,13 @@ class Worker:
         gen = self.generation(ticket) + 1
         for c in r.get("create_tickets") or []:
             status = c.get("status", "none") if self.step == "L2" and c.get("status") in ("triage",) else "none"
-            body = (c.get("body") or "") + f"\n\nCreated by {self.step} {self.sdef['name']} from #{tid}.\n"
+            body = (c.get("body") or "") + f"\n\nCreated by {self.step} {self.sdef['name']} from {self.tracker.ref(tid)}.\n"
             nid, fresh = self.tracker.create(c["title"], body, status, c.get("fingerprint"), origin=tid,
                                              step=self.step, generation=gen, extra_labels=[f"from:{self.step}"])
             created.append({"id": nid, "created": fresh})
         if notes:
             summary = (summary + "\n\n" + " ".join(notes)).strip()
+        summary = with_mirror_log(self.tracker, summary)
         repo = (r.get("repo") if self.step == "L2" else None) or (info or {}).get("repo") or self.repo_of(ticket) \
             if (self.sdef.get("needs_repo") or self.step == "L2") else None
         model = f"tier:{info['tier']}" if info and info.get("tier") else (info or {}).get("model")
@@ -545,6 +556,7 @@ class Worker:
             self.tracker.close(tid, lab)
         else:
             self.tracker.set_status(tid, lab)
+        summary = with_mirror_log(self.tracker, summary)   # the final swap mirrors after the report comment
         report.notify(self.product, tid, ticket.get("title", ""), data, summary)
         self._runlog(tid, r.get("outcome", "handed-on"), lab, model=model, repo=repo)
         self._cleanup(info)
@@ -592,14 +604,14 @@ class Worker:
         for fp in fps:
             older = [t for t in self.tracker.find(fp) if t["id"] != ticket["id"] and _older(t, ticket)]
             if older:
-                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{older[0]['id']}"},
-                        "summary": f"Duplicate of #{older[0]['id']} (same fingerprint)."}
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": self.tracker.ref(older[0]['id'])},
+                        "summary": f"Duplicate of {self.tracker.ref(older[0]['id'])} (same fingerprint)."}
         norm = _norm_title(ticket.get("title", ""))
         for t in self.tracker.list_all():
             if t["id"] != ticket["id"] and _norm_title(t.get("title", "")) == norm and _older(t, ticket) \
                     and t.get("status") not in ("intake",):
-                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{t['id']}"},
-                        "summary": f"Duplicate of #{t['id']} (same title)."}
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": self.tracker.ref(t['id'])},
+                        "summary": f"Duplicate of {self.tracker.ref(t['id'])} (same title)."}
         return {"label": "triage", "outcome": "handed-on", "summary": "New ticket queued for triage."}
 
     def pr_route(self, info):
@@ -740,8 +752,8 @@ class Worker:
             return {"label": "ready-to-deploy", "outcome": "handed-on", "summary": f"`{cmd}` passed in {repo} at {at}."}
         res = {"label": "test-failed", "outcome": "handed-on",
                "summary": f"`{cmd}` failed in {repo} at {at}; a failure ticket was filed.",
-               "create_tickets": [{"title": f"Automated tests fail in {repo} after #{ticket['id']}",
-                                   "body": f"`{cmd}` failed after #{ticket['id']} merged.\n\n```\n{out[-3000:]}\n```",
+               "create_tickets": [{"title": f"Automated tests fail in {repo} after {self.tracker.ref(ticket['id'])}",
+                                   "body": f"`{cmd}` failed after {self.tracker.ref(ticket['id'])} merged.\n\n```\n{out[-3000:]}\n```",
                                    "fingerprint": f"repo:{repo}|test:{cmd}"}]}
         return self._diagnose(ticket, res, out)
 
@@ -797,7 +809,8 @@ class Worker:
                     if ok:
                         self.tracker.comment(t["id"], markers.fmt("batch", id=bid, tickets=ids))
                         self.hand_on(t, {"label": "deployed", "outcome": "handed-on",
-                                         "summary": f"Deployed in batch `{bid}` with #{ids.replace(',', ', #')}."},
+                                         "summary": f"Deployed in batch `{bid}` with "
+                                                    f"{', '.join(self.tracker.ref(x['id']) for x in batch)}."},
                                      "ready-to-deploy")
                         out["deployed"].append(t["id"])
                     else:
@@ -841,7 +854,7 @@ class Worker:
         return won
 
     def _incident(self, tickets, label_before, phase, log):
-        ids = ", ".join("#" + t["id"] for t in tickets)
+        ids = ", ".join(self.tracker.ref(t["id"]) for t in tickets)
         res = {"label": "deploy-failed", "outcome": "handed-on",
                "summary": f"The {phase} failed for {ids}; an incident ticket was filed.",
                "create_tickets": [{"title": f"{self.product}: {phase} failed for {ids}",

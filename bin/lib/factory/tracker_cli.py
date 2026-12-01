@@ -89,6 +89,8 @@ def main(expected_type=None, argv=None):
             out = {"ok": True}
         elif a.cmd == "ensure-labels":
             out = tr.ensure_labels()
+        for line in tr.mirror_log:   # best effort: reported, never an error
+            print(f"tracker: {line}", file=sys.stderr)
         print(json.dumps(out, indent=1))
         return code
     except (config.ConfigError, base.TrackerError, OSError) as e:

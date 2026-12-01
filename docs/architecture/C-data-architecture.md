@@ -31,7 +31,7 @@ The factory never copies a fact from its owner. For example, it reads label stri
 
 ## 2. Status label catalogue
 
-A factory status is a **label** on the ticket ([BR-15](B-business-architecture.md#5-business-rules)). The factory never uses a tracker's own status field, workflow, board or custom fields, so it works on GitHub, Jira, Linear or anything with labels, comments and open/closed, with no setup beyond creating the labels. The tracker's own status field belongs to people; the factory only closes tickets when they reach `done` or `wontfix`.
+A factory status is a **label** on the ticket ([BR-15](B-business-architecture.md#5-business-rules)). The factory never reads a tracker's own status field, workflow, board or custom fields, so it works on GitHub, Jira, Linear or anything with labels, comments and open/closed, with no setup beyond creating the labels. The tracker's own status belongs to people, unless the product opts in to a one-way mirror: the labels doc's `Tracker status` column names the tracker status the worker *writes* after each label swap, best effort and never read back. The factory closes tickets when they reach `done` or `wontfix`, unless the product sets `tracker.close: {}` (a person closes); an intake filter (`tracker.intake`) narrows which unlabelled tickets enter L1. These settings are described in the [workspace contract](../../contract/workspace-contract.md).
 
 The status label is the queue. Each status has exactly one **consumer**: the step (or person) that acts on it. A working status always belongs to the step that set it. Which step sets each label is in [B §3](B-business-architecture.md#3-value-stream-ticket-to-verified-release).
 

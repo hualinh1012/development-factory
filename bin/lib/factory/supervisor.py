@@ -43,6 +43,7 @@ class Supervisor:
             self.tracker.close(ticket["id"], after)
         else:
             self.tracker.set_status(ticket["id"], after)
+        summary = worker.with_mirror_log(self.tracker, summary)   # mirror failures go to the dashboard
         report.notify(self.product, ticket["id"], ticket.get("title", ""), data, summary)
         self.actions.append({"ticket": ticket["id"], "from": before, "to": after, "why": summary})
 
@@ -116,7 +117,7 @@ class Supervisor:
                     open_.append(b)
             if not open_:
                 self._act(full, "blocked", "ready-for-agent",
-                          f"Blockers closed ({', '.join('#' + str(b).lstrip('#') for b in blockers)}).")
+                          f"Blockers closed ({', '.join(self.tracker.ref(str(b).lstrip('#')) for b in blockers)}).")
 
     def answered(self):
         """`needs-info` → `triage` once someone comments after L2's question (B §3)."""
@@ -144,14 +145,15 @@ class Supervisor:
 
     def closed_by_people(self):
         """A ticket a person closed leaves the pipeline: `done` or `wontfix`, by how it was closed. One they
-        reopened goes back to triage."""
+        reopened goes back to triage, unless a person closes the product's tickets (`close: {}`): then an open
+        `done`/`wontfix` ticket is the normal case."""
         for t in self.tracker.list_closed():
             want = "wontfix" if t.get("close_reason") in ("not_planned", "duplicate", "wontfix") else "done"
             present = self.tracker.factory_statuses(t)
             if not present or present in (["done"], ["wontfix"]):
                 continue
             self._act(t, "/".join(present), want, f"A person closed this ticket; it leaves the pipeline as `{want}`.")
-        for t in self.tracker.list_all():
+        for t in self.tracker.list_all() if self.tracker.closes else []:
             if t.get("status") in ("done", "wontfix") and _age_min(t.get("updated_at")) > self.grace:
                 self._act(t, t["status"], "triage", "The ticket was reopened; back to triage.")
 
