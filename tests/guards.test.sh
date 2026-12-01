@@ -136,7 +136,7 @@ test_glab_mr_update_label_denied_in_run() {
   assert_exit 2 _run_cmd "glab mr update 3 --unlabel factory:x"
   assert_exit 2 _run_cmd "glab mr update 3 --remove-source-branch"
   assert_exit 2 _run_cmd "glab mr update 3 --ready"
-  assert_exit 0 _run_cmd "glab mr update 3 --title t"
+  assert_exit 2 _run_cmd "glab mr update 3 --title t"   # in-run glab is allowlist-only
 }
 test_glab_api_put_denied_in_run() {
   _repo_with_origin
@@ -169,4 +169,62 @@ test_adapter_denied_in_run() {
   assert_exit 2 _run_cmd "python3 /f/trackers/github/adapter list"
   assert_exit 2 _run_cmd "bash -c '\$FACTORY_ROOT/trackers/gitlab/adapter x'"
   assert_exit 0 _git_cmd "trackers/jira/adapter --workspace /w list"
+}
+
+# ---- glab bypasses (R12)
+test_glab_quick_action_in_note_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab mr note 2 -m /merge"
+  assert_exit 2 _run_cmd "glab mr note 2 --message='ok
+/approve'"
+  assert_exit 2 _run_cmd "glab issue note 3 -m '/label ~x'"
+  assert_exit 2 _run_cmd "glab api -X POST projects/1/merge_requests/2/notes -f body=/approve"
+  assert_exit 2 _run_cmd "glab api -X POST projects/1/merge_requests -f title=t -f description=/merge"
+  assert_exit 2 _run_cmd "glab mr create --title t --description '/ready'"
+  assert_exit 0 _run_cmd "glab mr note 2 -m 'see /src/a.go for details'"
+}
+test_glab_unreadable_body_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api -X POST projects/1/merge_requests/2/notes --input b.json"
+  assert_exit 2 _run_cmd "glab api -X POST projects/1/merge_requests/2/notes -F body=@b.txt"
+  assert_exit 2 _run_cmd "glab mr note 2"
+  assert_exit 2 _run_cmd "glab mr create --fill"
+  assert_exit 2 _run_cmd "glab mr create --fill-commit-body"
+  assert_exit 2 _run_cmd "glab mr create -f"
+}
+test_glab_value_flag_shift_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "glab mr -R g/p merge 1"
+  assert_exit 2 _git_cmd "glab -R g/p mr approve 1"
+  assert_exit 2 _git_cmd "glab mr --repo=g/p merge 1"
+  assert_exit 2 _run_cmd "glab -R g/p issue close 1"
+}
+test_glab_alias_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "glab mr accept 1"
+  assert_exit 2 _git_cmd "glab alias set m 'mr merge'"
+  assert_exit 2 _run_cmd "glab mr del 1"
+}
+test_glab_in_run_is_allowlist_only() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab repo delete g/p"
+  assert_exit 2 _run_cmd "glab issue create --title t"
+  assert_exit 2 _run_cmd "glab auth status"
+  assert_exit 2 _run_cmd "glab api graphql -f query=x"
+  assert_exit 0 _git_cmd "glab repo view"
+  assert_exit 0 _run_cmd "glab ci view"
+}
+test_adapter_bypasses_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "cd trackers/jira && ./adapter list"
+  assert_exit 2 _run_cmd "trackers//jira/adapter list"
+  assert_exit 2 _run_cmd "python3 -u trackers/jira/adapter list"
+  assert_exit 2 _run_cmd "python3.12 trackers/jira/adapter list"
+  assert_exit 2 _run_cmd "bash trackers/jira/adapter list"
+  assert_exit 0 _run_cmd "cd src && ./adapter list"
+}
+test_glab_api_merge_url_encoded_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "glab api -X PUT projects/1/merge_requests/%32/merge"
+  assert_exit 2 _git_cmd "glab api -X PUT projects/1/merge_requests/2%2Fmerge"
 }
