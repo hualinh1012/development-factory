@@ -86,7 +86,11 @@ The optional third column counts as a tracker status only when its table header 
 
 ## Workflow settings
 
-`tracker.intake`, `tracker.close`, `tracker.board` and a repo's `pr.ready` are optional; unset, each keeps the factory's default behaviour. `intake` narrows only L1's queue (tickets with no factory label). `close: {}` makes a person close tickets. On Jira, unset means a person closes. `board` locates the Projects board for the status mirror. `pr.ready: person` leaves un-drafting a repo's PRs to a person.
+`tracker.intake`, `tracker.close`, `tracker.board` and a repo's `pr.ready` are optional; unset, each keeps the factory's default behaviour. `intake` is a filter clause without `ORDER BY` (GitHub search qualifiers; Jira JQL, ANDed onto the L1 query) and narrows only L1's queue (tickets with no factory label). `close: {}` makes a person close tickets. On Jira, unset means a person closes. `board` locates the Projects board for the status mirror. `pr.ready: person` leaves un-drafting a repo's PRs to a person: it applies to L4 and to the human L8 hand-over (which then hands over a draft). Factory-mode L8 still un-drafts, because it merges.
+
+### Credentials
+
+The step worker reads `FACTORY_JIRA_EMAIL` and `FACTORY_JIRA_API_TOKEN` (a `jira` tracker) and `FACTORY_GITLAB_TOKEN` (a `gitlab` host), beside `FACTORY_GH_TOKEN`. Agents never get the Jira ones; they read the ticket from `ticket.json` in the result folder. Agents get a GitLab token only for an agent account that may push branches and open and comment on MRs.
 
 ## `factory-policy.yaml`
 

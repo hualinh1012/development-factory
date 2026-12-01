@@ -163,3 +163,11 @@ test_product_skills_chain() {
   done
   assert_contains "$(cat "$SRC/_shared/versioned-documents.md")" "MAJOR"
 }
+
+test_step_skills_host_neutral() {
+  local s hits=""
+  for s in $(yq '.steps[].skill' "$FACTORY_ROOT/workflows/steps.yaml" | sort -u) merge; do
+    hits+="$(grep -nE 'gh (pr|issue)' "$SK/$s/SKILL.md" | grep -v 'on GitHub' | sed "s|^|$s:|" || true)"
+  done
+  assert_eq "" "$hits" "step skills name gh commands without 'on GitHub'"
+}

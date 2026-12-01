@@ -33,12 +33,13 @@ Run `bin/factory-catalog list` from the factory root.
 
 Note each finding with the file it came from:
 
-- the remote and default branch (`gh repo view`), any long-lived integration branch (`git ls-remote --heads`), and the tracker repo (`gh repo view`, since a renamed repo still answers under its old name)
-- the commands the PR-check workflow runs (`.github/workflows/`, other CI files), otherwise those in `package.json`, `Makefile`, `pyproject.toml` and the README
+- the remote and default branch (`gh repo view`; on GitLab `glab repo view`), any long-lived integration branch (`git ls-remote --heads`), and the tracker repo (`gh repo view`, since a renamed repo still answers under its old name). Repos on GitLab: the host is inferred from the URL; a self-hosted domain needs `host: gitlab`
+- for a Jira tracker: the site (for example `example.atlassian.net`), the project key (`EX`), the issue type, and the project's labels and workflow statuses (the project's board or a JQL such as `project = EX AND labels is not EMPTY`); the factory's Jira credentials are `FACTORY_JIRA_EMAIL` and `FACTORY_JIRA_API_TOKEN`, GitLab's is `FACTORY_GITLAB_TOKEN`
+- the commands the PR-check workflow runs (`.github/workflows/`, `.gitlab-ci.yml`, other CI files), otherwise those in `package.json`, `Makefile`, `pyproject.toml` and the README
 - how it deploys and rolls back
 - the product's own docs for each map section: branching and release, CONTRIBUTING, PR template, architecture, ADRs, glossary, conventions, `docs/product/`
 - areas it owns, and paths whose change is costly (infrastructure state, migrations, auth, pipeline IAM)
-- what is already there: `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, the tracker's labels (`gh label list`)
+- what is already there: `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, the tracker's labels (`gh label list`; on GitLab `glab label list`; for Jira, the JQL above)
 - its [starting shape](SHAPES.md), and any [product files the factory overrides](SHAPES.md#product-files-the-factory-overrides)
 
 *Done when* every topic in [the interview](INTERVIEW.md) has a sourced recommendation or "not found".
@@ -53,9 +54,9 @@ Run [the interview](INTERVIEW.md): Round A (the operating model), then Round B (
 
 Write for the confirmed playback, and nothing about the factory outside `.factory/` ([the rule](../../../contract/workspace-contract.md#what-the-factory-writes-in-a-product)). When `.factory/` will be committed, write on a branch named `factory/onboard` in any repo that already exists. When it is ignored, ignore it through `.git/info/exclude`, or with one `.gitignore` line when the owner asks for that. For an old layout, show the owner each move and make them only on their yes.
 
-- `repos.yaml` (contract v2). Pin `factory_version` to the factory's current tag; if that tag doesn't exist yet, say so in a comment beside it.
+- `repos.yaml` (contract v2), with `tracker.intake`, `close`, `board`, a repo's `host` and `pr.ready` only where the owner chose a value in A3 ([fields](../../../contract/workspace-contract.md#workflow-settings)). Pin `factory_version` to the factory's current tag; if that tag doesn't exist yet, say so in a comment beside it.
 - `AGENTS.md`: the **map**, using [the skeleton's sections](../../../templates/workspace-skeleton/.factory/AGENTS.md). Each entry is a link plus at most one line. It lists the [product files the factory overrides](SHAPES.md#product-files-the-factory-overrides).
-- `labels.md`: every factory status and size, keeping the tracker's existing names for the same meanings ([skeleton defaults](../../../templates/workspace-skeleton/.factory/labels.md)).
+- `labels.md`: every factory status and size, keeping the tracker's existing names for the same meanings ([skeleton defaults](../../../templates/workspace-skeleton/.factory/labels.md)), and the `Tracker status` column for the statuses the owner wants mirrored.
 - `issue-tracker.md`: the commands step runs read tickets with. It says that step runs end with `result.json` and never comment on, create, label, assign or close tickets.
 - `factory-policy.yaml`: unchanged from the skeleton. The policy is the maintainer's; record any autonomy the owner asks for as an open question to the maintainer.
 - `core.hooksPath` set to the factory's `githooks/` in every code repo.
@@ -75,7 +76,7 @@ Run from the factory root:
 
 ### 5. Labels
 
-With a `github` tracker, show the owner the labels the tracker lacks, and ask before creating any. On their yes, run `trackers/github/adapter --workspace products/<product> ensure-labels`, then count the labels again and report what changed.
+With a `github` tracker, show the owner the labels the tracker lacks, and ask before creating any. On their yes, run `trackers/github/adapter --workspace products/<product> ensure-labels`, then count the labels again and report what changed. With a `jira` tracker, Jira creates a label when it is first set, so run `trackers/jira/adapter --workspace products/<product> ensure-labels` to check that no mapped label contains a space.
 
 *Done when* every mapped label exists, or the owner has said no and you have noted it.
 
@@ -90,7 +91,7 @@ With a `github` tracker, show the owner the labels the tracker lacks, and ask be
     - create `branch` from it, and require PRs on both
     - set `target-branch: <branch>` in `.github/dependabot.yml`
     - point `deploy.verify` at the release branch
-  - set `FACTORY_SIGNING_KEY` where steps will run
+  - set `FACTORY_SIGNING_KEY` where steps will run, and the `FACTORY_JIRA_*` or `FACTORY_GITLAB_TOKEN` the product's tracker and host need
   - file human tickets for any CI or deploy work agents may not do
   - the "Not mapped yet" list
   - whether the product is enabled, and that `bin/factory-catalog` changes it
