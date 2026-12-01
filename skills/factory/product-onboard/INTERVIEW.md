@@ -30,7 +30,7 @@ Ask these first. Round B's recommendations depend on them.
 | B4 | Protected | Paths agents may never edit, and `owns` when there are several repos | Only after A6: infrastructure state, migrations, auth, pipeline IAM |
 | B5 | Deploy fields | `deploy.verify`, and `command`/`rollback` only if the factory may deploy | [Deploys](DEPLOYS.md#deploys) |
 | B6 | `.factory/` in git | Committed (shared, reviewed by PR) or ignored (this machine only) | Committed, unless the owner keeps factory files out of the product. Either way is the product's choice |
-| B7 | Product files | Whether to fix [product files that fight the factory](SHAPES.md#product-files-that-fight-the-factory) | Only when recon found one |
+| B7 | Product files | Confirm the [product files the factory overrides](SHAPES.md#product-files-the-factory-overrides), which the map lists; the factory never edits them | Only when recon found one |
 | B8 | Enable now | Whether the factory starts working on the product as soon as onboarding is done | Off until labels exist and the owner has read the map; on when they say so |
 
 ## The playback

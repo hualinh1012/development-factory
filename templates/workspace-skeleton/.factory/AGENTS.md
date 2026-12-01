@@ -32,6 +32,7 @@ The product's docs win on product facts. Product rules stricter than the factory
 
 - The product's own agent and contributor rules: <TODO links to its AGENTS.md, CONTRIBUTING.md>.
 - Tightened factory values: <TODO for example "review → fix cycles per PR: 2", or none>.
+- Product files the factory overrides: <TODO each product file that tells agents to do what the factory forbids, and what runs do instead, or none>.
 
 ## Not mapped yet
 

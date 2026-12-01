@@ -138,3 +138,23 @@ test_map_gaps() {
   { printf '# Shop\n'; for s in "${FACTORY_MAP_SECTIONS[@]}"; do printf '\n## %s\n\n[doc](docs/x.md)\n' "$s"; done; } > "$t/.factory/AGENTS.md"
   assert_exit 0 map_gaps "$t"
 }
+
+test_outside_factory_changes() {
+  local t; t="$(mktmp)"
+  source "$FACTORY_ROOT/bin/lib/contract.sh"
+  local d
+  for d in "$t" "$t/repos/api"; do
+    mkdir -p "$d" && git -C "$d" init -q && echo a > "$d/README.md"
+    git -C "$d" add . && git -C "$d" -c user.name=t -c user.email=t@t commit -qm init
+  done
+  echo repos/ >> "$t/.git/info/exclude"
+  mkdir -p "$t/.factory" && echo x > "$t/.factory/repos.yaml"
+  assert_exit 0 outside_factory_changes "$t"
+  echo b >> "$t/README.md"
+  echo c > "$t/repos/api/new.txt"
+  local out; out="$(outside_factory_changes "$t" || true)"
+  assert_contains "$out" "workspace:  M README.md"
+  assert_contains "$out" "repos/api: ?? new.txt"
+  assert_not_contains "$out" ".factory"
+  assert_exit 1 outside_factory_changes "$t"
+}

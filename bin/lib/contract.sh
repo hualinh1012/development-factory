@@ -109,6 +109,22 @@ map_gaps() {
   return "$gaps"
 }
 
+# outside_factory_changes <ws_dir>: print each uncommitted change (git status --porcelain) outside .factory/,
+# in the workspace and in each repos/<name> checkout; exit 1 when there is any. product-onboard runs it:
+# the factory writes about itself only in .factory/ (contract: "What the factory writes in a product").
+outside_factory_changes() {
+  local ws="$1" d label line found=0
+  for d in "$ws" "$ws"/repos/*; do
+    git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || continue
+    [[ "$d" == "$ws" ]] && label="workspace" || label="repos/${d##*/}"
+    while IFS= read -r line; do
+      [[ -z "$line" || "${line:3}" == .factory/* ]] && continue
+      echo "$label: $line"; found=1
+    done < <(git -C "$d" status --porcelain --untracked-files=all)
+  done
+  return "$found"
+}
+
 # validate_v2 <ws_dir>: print v2-only problems (tracker, deploy, all statuses mapped, policy ownership).
 validate_v2() {
   local ws="$1" t

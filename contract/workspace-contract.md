@@ -12,6 +12,18 @@ Everything the factory needs to know about a product lives in one folder, `.fact
 
 The product needs nothing about the factory outside that folder, and it decides whether to commit `.factory/` or ignore it. The factory never checks which. Runs read the folder from the product's main checkout, so an ignored one works in run worktrees too; a fresh clone of a product that ignores it (an automation runner, another machine) is simply not onboarded there. The product's own `AGENTS.md`, `CODEOWNERS`, docs and `docs/product/` (brief, baseline, target, roadmap) stay where they are and belong to the product.
 
+## What the factory writes in a product
+
+The factory writes about itself only in `.factory/`. Elsewhere in the product it writes no factory files, never mentions the factory in the product's docs, and never edits the product's `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, `CODEOWNERS`, `.gitignore` or CI for the factory's sake. When a product file tells agents to do what the factory forbids, the map lists it under "Product files the factory overrides", and the owner decides whether to change their file.
+
+These are not writes about the factory:
+
+- ticket work: the code and docs a ticket asks for (L4–L8), and the product docs the product skills write about the product in `docs/product/`
+- git settings that stay on one machine: `core.hooksPath` and `.git/info/exclude`
+- on the owner's yes only: one `.factory/` line in `.gitignore`, and [moving an old layout to `.factory/`](#moving-a-workspace-to-factory) after the owner has seen each move
+
+`outside_factory_changes <ws_dir>` in `bin/lib/contract.sh` lists every uncommitted change outside `.factory/` in the workspace and its repos.
+
 `contract_version` is the schema of `repos.yaml`. Contract v1 (no `tracker`, no policy) is still accepted by `bin/bootstrap.sh` and `bin/factory-run`; the pull pipeline (step worker, supervisor, dashboard) needs v2. The two docs can live elsewhere with `agents.issue_tracker` and `agents.labels` in `repos.yaml` (relative to the workspace root).
 
 ## `repos.yaml`
@@ -66,7 +78,7 @@ Status labels are exclusive, and only the factory's step worker sets them.
 
 ## `factory-policy.yaml`
 
-How much autonomy the factory has for this product ([business architecture §6](../docs/architecture/B-business-architecture.md#6-product-policy)). Only the factory maintainer changes it (BR-17), and agents can never edit it. A product that commits `.factory/` can add a `CODEOWNERS` line and branch protection for it; the factory doesn't require them.
+How much autonomy the factory has for this product ([business architecture §6](../docs/architecture/B-business-architecture.md#6-product-policy)). Only the factory maintainer changes it (BR-17), and agents can never edit it. An owner who commits `.factory/` can protect it with a `CODEOWNERS` line and branch protection; the factory neither adds nor requires them.
 
 ```yaml
 policy_version: 1
@@ -100,7 +112,7 @@ Run the `product-onboard` skill, which also enables the product in the catalog, 
 
 ## Moving a workspace to `.factory/`
 
-Workspaces set up before this layout have these files in the root and `docs/agents/`. From the workspace root, on a branch:
+Workspaces set up before this layout have these files in the root and `docs/agents/`. Moving them changes product files, so first show the owner every move and edit below, as they apply to their workspace, and make them only on the owner's yes. From the workspace root, on a branch:
 
 ```bash
 mkdir .factory && git mv repos.yaml factory-policy.yaml .factory/

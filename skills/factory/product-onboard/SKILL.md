@@ -39,7 +39,7 @@ Note each finding with the file it came from:
 - the product's own docs for each map section: branching and release, CONTRIBUTING, PR template, architecture, ADRs, glossary, conventions, `docs/product/`
 - areas it owns, and paths whose change is costly (infrastructure state, migrations, auth, pipeline IAM)
 - what is already there: `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, the tracker's labels (`gh label list`)
-- its [starting shape](SHAPES.md), and any [product files that fight the factory](SHAPES.md#product-files-that-fight-the-factory)
+- its [starting shape](SHAPES.md), and any [product files the factory overrides](SHAPES.md#product-files-the-factory-overrides)
 
 *Done when* every topic in [the interview](INTERVIEW.md) has a sourced recommendation or "not found".
 
@@ -51,16 +51,16 @@ Run [the interview](INTERVIEW.md): Round A (the operating model), then Round B (
 
 ### 3. Write `.factory/`
 
-Write for the confirmed playback, and nothing outside `.factory/` except `core.hooksPath` and the product-file fixes the owner approved. When `.factory/` will be committed, write on a branch named `factory/onboard` in any repo that already exists. When it is ignored, ignore it through `.git/info/exclude`, unless the owner wants it in `.gitignore`.
+Write for the confirmed playback, and nothing about the factory outside `.factory/` ([the rule](../../../contract/workspace-contract.md#what-the-factory-writes-in-a-product)). When `.factory/` will be committed, write on a branch named `factory/onboard` in any repo that already exists. When it is ignored, ignore it through `.git/info/exclude`, or with one `.gitignore` line when the owner asks for that. For an old layout, show the owner each move and make them only on their yes.
 
 - `repos.yaml` (contract v2). Pin `factory_version` to the factory's current tag; if that tag doesn't exist yet, say so in a comment beside it.
-- `AGENTS.md`: the **map**, using [the skeleton's sections](../../../templates/workspace-skeleton/.factory/AGENTS.md). Each entry is a link plus at most one line.
+- `AGENTS.md`: the **map**, using [the skeleton's sections](../../../templates/workspace-skeleton/.factory/AGENTS.md). Each entry is a link plus at most one line. It lists the [product files the factory overrides](SHAPES.md#product-files-the-factory-overrides).
 - `labels.md`: every factory status and size, keeping the tracker's existing names for the same meanings ([skeleton defaults](../../../templates/workspace-skeleton/.factory/labels.md)).
 - `issue-tracker.md`: the commands step runs read tickets with. It says that step runs end with `result.json` and never comment on, create, label, assign or close tickets.
 - `factory-policy.yaml`: unchanged from the skeleton. The policy is the maintainer's; record any autonomy the owner asks for as an open question to the maintainer.
 - `core.hooksPath` set to the factory's `githooks/` in every code repo.
 
-*Done when* every playback line is written somewhere, and `git status` shows only these files.
+*Done when* every playback line is written somewhere, and `outside_factory_changes products/<product>` lists nothing the owner didn't approve.
 
 ### 4. Verify
 
@@ -71,7 +71,7 @@ Run from the factory root:
 - every repo command. Afterwards restore any tracked file a command changed, and note it for the hand-over.
 - `deploy.verify`, once against the live product and once against a failing case, so you've seen it go both ways.
 
-*Done when* all of these pass and `git status` shows only your files.
+*Done when* all of these pass, and `outside_factory_changes products/<product>` lists nothing the owner didn't approve.
 
 ### 5. Labels
 
