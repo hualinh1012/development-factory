@@ -200,9 +200,11 @@ class JiraTracker(Tracker):
         return r["key"]
 
     # ---- workflow: transitions
-    def _transition(self, tid, want, by_name=False):
+    def _transition(self, tid, want, by_name=False, allow_done=False):
         """POST the transition leading to status `want` (or, with by_name, also one named `want`).
-        Returns False when there is none."""
+        Returns False when there is none. A transition into a Done-category status is refused unless
+        `allow_done`: the factory reads a Done-category issue as closed, so only `done`/`wontfix` may land
+        there, or the mirror would feed back into the factory's state."""
         w = want.strip().lower()
         ts = (self._req("GET", f"issue/{tid}/transitions") or {}).get("transitions") or []
         t = next((t for t in ts if ((t.get("to") or {}).get("name") or "").lower() == w), None)
@@ -210,6 +212,9 @@ class JiraTracker(Tracker):
             t = next((t for t in ts if (t.get("name") or "").lower() == w), None)
         if t is None:
             return False
+        if not allow_done and (((t.get("to") or {}).get("statusCategory") or {}).get("key")) == "done":
+            raise TrackerError(f"'{want}' is in Jira's Done category, which the factory reads as closed; "
+                               f"only `done` and `wontfix` may map to it")
         self._req("POST", f"issue/{tid}/transitions", {"transition": {"id": t["id"]}})
         return True
 
@@ -221,7 +226,7 @@ class JiraTracker(Tracker):
         want = self.ws.tracker_status[status]
         if (self._status(tid).get("name") or "").lower() == want.strip().lower():
             return
-        if not self._transition(tid, want):
+        if not self._transition(tid, want, allow_done=status in ("done", "wontfix")):
             raise TrackerError(f"no workflow transition from its current status to '{want}'")
 
     def _close(self, tid, status):
@@ -232,7 +237,7 @@ class JiraTracker(Tracker):
         if ((self._status(tid).get("statusCategory") or {}).get("key")) == "done":
             return
         try:
-            if self._transition(tid, str(name), by_name=True):
+            if self._transition(tid, str(name), by_name=True, allow_done=True):
                 return
             why = f"no transition '{name}'"
         except TrackerError as e:
