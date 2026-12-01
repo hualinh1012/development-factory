@@ -9,7 +9,7 @@ Second product skill: `product-onboard` → **grill** → `product-baseline` →
 
 The brief is a [versioned documents](../../../skills/_shared/versioned-documents.md): read its current accepted version first, ask only about what is open or changed, and write the next version.
 
-Run it as the [`grilling` skill](../../mattpocock/grilling/SKILL.md) does: a **design tree**, worked in **rounds**, each round the whole **frontier** of numbered questions with your recommended answers. Read the workspace's `.factory/AGENTS.md` and `AGENTS.md`, any existing product docs and the code's README first, and recommend from what they say; ask only what they don't settle.
+Run it as the [`grilling` skill](../../mattpocock/grilling/SKILL.md) does: a **design tree**, worked in **rounds**, each round the whole **frontier** of numbered questions with your recommended answers. Read the workspace's map (`.factory/AGENTS.md`) and its `AGENTS.md`, the product docs the map links to and the code's README first, and recommend from what they say; ask only what they don't settle.
 
 ## The tree's roots
 

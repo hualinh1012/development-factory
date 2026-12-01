@@ -6,7 +6,7 @@ Everything the factory needs to know about a product lives in one folder, `.fact
 |---|---|
 | `.factory/repos.yaml` | Machine-readable product facts (schema below) |
 | `.factory/factory-policy.yaml` | v2: the factory's autonomy for this product. The factory maintainer's only |
-| `.factory/AGENTS.md` | What agents need to know about the product, or where its docs say it; may tighten factory rules |
+| `.factory/AGENTS.md` | The product map: links to the product's own docs for its git flow, workflows, docs, architecture and rules, which stay the source of truth; may tighten factory rules. Sections as in [the skeleton](../templates/workspace-skeleton/.factory/AGENTS.md); `map_gaps` in `bin/lib/contract.sh` lists what is missing |
 | `.factory/issue-tracker.md` | How to read, list and label tickets in this product's tracker |
 | `.factory/labels.md` | Which label string this product uses for each factory status (table below) |
 
@@ -82,9 +82,21 @@ models:                        # optional per-step model overrides
   L2: {pin: {claude: sonnet}}  # a specific model for one agent
 ```
 
+## Product catalog
+
+`products/catalog.yaml` is machine-local and git-ignored: it says which onboarded products the factory works on, on this machine. It is opt-in. A product missing from it, or with `enabled: false`, is left alone by the supervisor, the step worker, `bin/factory-up` and the dashboard, and `bin/factory-run --step` refuses it; with no catalog at all, nothing is enabled. A run claimed before a product was disabled can still be completed or released. Change the flag with `bin/factory-catalog enable|disable <product>`; `bin/factory-catalog list` shows every product. [`products/AGENTS.md`](../products/AGENTS.md), committed, tells agents how the folder works.
+
+```yaml
+catalog_version: 1
+products:
+  example:              # the folder name under products/
+    enabled: true
+    note: "optional, free text"
+```
+
 ## Setting up a new product
 
-Run the `product-onboard` skill, or copy [`.factory/` from the skeleton](../templates/workspace-skeleton/) into the workspace root and fill in `repos.yaml`. Build the tree with `bin/bootstrap.sh <workspace-url>`; it keeps the cloned `repos/` out of the workspace's git through `.git/info/exclude`.
+Run the `product-onboard` skill, which also enables the product in the catalog, or copy [`.factory/` from the skeleton](../templates/workspace-skeleton/) into the workspace root and fill in `repos.yaml`. Build the tree with `bin/bootstrap.sh <workspace-url>`; it keeps the cloned `repos/` out of the workspace's git through `.git/info/exclude`. Then `bin/factory-catalog enable <product>`.
 
 ## Moving a workspace to `.factory/`
 

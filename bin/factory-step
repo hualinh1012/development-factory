@@ -83,7 +83,8 @@ def main(argv):
             if not a.run:
                 p.error("--run is required")
             info = _claim_info(a.product, a.run)
-            w = worker.Worker(info["step"], a.product, a.agent, a.mode, a.run)
+            # a run claimed before the product was disabled may still finish
+            w = worker.Worker(info["step"], a.product, a.agent, a.mode, a.run, allow_disabled=True)
             t = w.tracker.get(info["ticket"])
             out = w.complete(t, info) if cmd == "complete" else w.fail(t, a.reason, info)
     except (config.ConfigError, TrackerError, worker.StepError) as e:

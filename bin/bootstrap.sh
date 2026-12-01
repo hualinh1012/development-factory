@@ -112,3 +112,6 @@ if [[ $failures -gt 0 ]]; then
   exit 1
 fi
 echo "product tree ready: $WS"
+if ! product_enabled "$PRODUCTS" "$name"; then
+  echo "the factory leaves $name alone until you run: bin/factory-catalog enable $name"
+fi

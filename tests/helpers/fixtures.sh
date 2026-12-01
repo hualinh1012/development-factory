@@ -28,7 +28,16 @@ make_bare_from() {
   git -C "$1" remote set-head origin main >/dev/null 2>&1 || true
 }
 
-# make_workspace <dir> <repos_json>: contract-compliant workspace (a git repo).
+# enable_product <ws_dir> [true|false]: set the product's flag in the catalog beside it (<products>/catalog.yaml).
+enable_product() {
+  local ws="${1%/}" on="${2:-true}" cat
+  cat="$(dirname "$ws")/catalog.yaml"
+  [[ -f "$cat" ]] || printf 'catalog_version: 1\nproducts: {}\n' > "$cat"
+  P="$(basename "$ws")" V="$on" yq -i '.products[strenv(P)].enabled = (strenv(V) == "true")' "$cat"
+}
+
+# make_workspace <dir> <repos_json>: contract-compliant workspace (a git repo). Under a folder
+# named products/, it is also enabled in that folder's catalog, as onboarding leaves it.
 make_workspace() {
   local dir="$1" repos_json="$2"
   mkdir -p "$dir/.factory" "$dir/repos"
@@ -46,6 +55,7 @@ make_workspace() {
     _git -C "$dir" init -q -b main
     commit_all "$dir" init
   fi
+  if [[ "$(basename "$(dirname "$dir")")" == products ]]; then enable_product "$dir"; fi
 }
 
 # make_v2_workspace <dir> <repos_json> [policy_yaml]: contract v2 workspace with a local tracker.

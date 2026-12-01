@@ -51,6 +51,11 @@ source "$FACTORY/bin/lib/contract.sh"
 [[ -d "$WS" ]] || { echo "no workspace at $WS (run bin/bootstrap.sh first)" >&2; exit 1; }
 REPOS_YAML="$(factory_file "$WS" repos.yaml)"
 [[ -f "$REPOS_YAML" ]] || { echo "product '$PRODUCT' is not onboarded: $WS has no .factory/ (use the product-onboard skill)" >&2; exit 1; }
+if ! product_enabled "$PRODUCTS" "$PRODUCT"; then
+  # a step run is the factory working on the product; a person's own session may still look
+  [[ -n "$STEP" ]] && { echo "product '$PRODUCT' is not enabled in $PRODUCTS/catalog.yaml (run bin/factory-catalog enable $PRODUCT)" >&2; exit 1; }
+  echo "warn: product '$PRODUCT' is not enabled in $PRODUCTS/catalog.yaml; the factory pipeline leaves it alone" >&2
+fi
 DIR="$WS"
 # a repo with `path: .` is the workspace itself (single-repo product)
 if [[ -n "$REPO" && "$(yq ".repos[] | select(.name == \"$REPO\") | .path // \"\"" "$REPOS_YAML")" != "." ]]; then

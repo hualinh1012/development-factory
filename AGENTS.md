@@ -12,12 +12,12 @@ This repo is the **factory layer**: the product-agnostic part of an AI software 
 
 ## Finding the product's facts
 
-1. Find the workspace: the nearest folder at or above your working directory with a `.factory/`; a step run's context names it. A product without one is not onboarded.
+1. Find the workspace: the nearest folder at or above your working directory with a `.factory/`; a step run's context names it. A product without one is not onboarded, and one not enabled in `products/catalog.yaml` (`bin/factory-catalog list`) is out of scope: see [`products/AGENTS.md`](products/AGENTS.md).
 2. Read the files the [workspace contract](contract/workspace-contract.md) guarantees:
    - `.factory/repos.yaml`: repos, branches, what each repo `owns`, `protected` paths, repo `commands`
    - the issue-tracker doc (how to read and comment on tickets)
    - the labels doc (which label string means each factory status)
-   - `.factory/AGENTS.md` (product context, tightened rules)
+   - `.factory/AGENTS.md`: the product map, linking to the product's own docs (the source of truth), and tightened rules
 3. Follow those docs for anything product-specific. Do not guess tracker commands or label names.
 
 ## Hard rules
@@ -52,6 +52,7 @@ This repo is the **factory layer**: the product-agnostic part of an AI software 
 | [`skills/`](skills/) | Skills by origin: `skills/factory/` (ours: step, conductor and `product-*` skills), `skills/mattpocock/` (upstream copies), `skills/_shared/`. Agents discover them through the flat links in `.agents/skills/`; run `bin/link-skills` after adding or moving one |
 | [`templates/`](templates/) | Ticket, PR, ADR, `repos.yaml`, a workspace skeleton and a factory ops repo |
 | `bin/bootstrap.sh` | Build or update a product tree from its workspace URL |
+| `bin/factory-catalog` | Which products the factory works on here (`products/catalog.yaml`, local and opt-in) |
 | `bin/factory-run` | Start any supported agent in a product repo with all three layers loaded |
 | `bin/factory-step`, `bin/factory-supervise`, `bin/factory-up` | The step worker, the supervisor, and local mode from a terminal |
 | `trackers/<type>/adapter` | The only code that talks to a ticket tracker |

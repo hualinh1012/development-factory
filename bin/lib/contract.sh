@@ -10,6 +10,15 @@ FACTORY_STEPS_YAML="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)/work
 # (python: guards/lib/common.py). A product without .factory/ is not onboarded.
 factory_file() { echo "${1%/}/.factory/$2"; }
 
+# product_enabled <products_dir> <product>: exit 0 when products/catalog.yaml enables the product.
+# Opt-in: no catalog, no entry or `enabled: false` means the factory leaves it alone
+# (python: bin/lib/factory/catalog.py; change it with bin/factory-catalog).
+product_enabled() {
+  local cat="${1%/}/catalog.yaml"
+  [[ -f "$cat" ]] || return 1
+  [[ "$(P="$2" yq '.products[strenv(P)].enabled == true' "$cat" 2>/dev/null)" == true ]]
+}
+
 # contract_path <ws_dir> <key: issue_tracker|labels>: echo the path relative to the workspace root.
 contract_path() {
   local ws="$1" key="$2" def
@@ -79,6 +88,25 @@ validate_workspace() {
     printf '%s\n' "${problems[@]}"
     return 1
   fi
+}
+
+# FACTORY_MAP_SECTIONS: the headings of the product map, .factory/AGENTS.md (workspace skeleton).
+FACTORY_MAP_SECTIONS=("Source of truth" "Git flow" "Workflows" "Docs" "Architecture" "Product rules the factory respects" "Not mapped yet")
+
+# map_gaps <ws_dir>: print each map section .factory/AGENTS.md lacks, and each `<TODO …>` placeholder
+# left in it; exit 1 when there is any. Advisory (product-onboard runs it); validate_workspace doesn't.
+map_gaps() {
+  local map s gaps=0
+  map="$(factory_file "$1" AGENTS.md)"
+  [[ -f "$map" ]] || { echo "missing: .factory/AGENTS.md"; return 1; }
+  for s in "${FACTORY_MAP_SECTIONS[@]}"; do
+    grep -qxF "## $s" "$map" || { echo "map: no '## $s' section"; gaps=1; }
+  done
+  if grep -q '<TODO' "$map"; then
+    echo "map: $(grep -c '<TODO' "$map") line(s) still hold a <TODO …> placeholder"
+    gaps=1
+  fi
+  return "$gaps"
 }
 
 # validate_v2 <ws_dir>: print v2-only problems (tracker, deploy, all statuses mapped, policy ownership).

@@ -7,7 +7,7 @@ description: "Local conductor for the factory pipeline: show a product's pipelin
 
 You drive the factory's ten-step pipeline from this chat (local mode, [D §2.2](../../../docs/architecture/D-technology-architecture.md#22-local-mode-chat-or-cli)). You **dispatch**; each step runs in its own agent session. Your own context holds the pipeline state and nothing else: no ticket bodies, no code.
 
-Commands below run from the factory root. Products are the folders under `products/` with a `.factory/` (contract v2).
+Commands below run from the factory root. The products you drive are the ones `bin/factory-catalog list` shows as onboarded **and** enabled ([product catalog](../../../contract/workspace-contract.md#product-catalog)); leave every other product alone. Enabling or disabling one is `bin/factory-catalog enable|disable <p>`, and only on the person's say-so.
 
 ## Show the pipeline
 

@@ -1,0 +1,8 @@
+# The product catalog: which onboarded products the factory works on, on this machine.
+# Lives at products/catalog.yaml, git-ignored. Change it with bin/factory-catalog.
+# Opt-in: a product missing here, or with enabled: false, is left alone.
+catalog_version: 1
+products: {}
+#  shop:
+#    enabled: true
+#    note: "paused for the release freeze"

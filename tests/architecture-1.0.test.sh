@@ -108,7 +108,7 @@ PY
 
 test_dashboard_tokens_and_views() {
   _ws
-  mkdir -p "$T/products"; mv "$WS" "$T/products/sample"; WS="$T/products/sample"
+  mkdir -p "$T/products"; mv "$WS" "$T/products/sample"; WS="$T/products/sample"; enable_product "$WS"
   export FACTORY_PRODUCTS_DIR="$T/products"
   printf 'x\n' > "$T/b"
   "$FACTORY_ROOT/trackers/local/adapter" --workspace "$WS" create --title "Waiting" --body-file "$T/b" --status needs-human >/dev/null
@@ -132,7 +132,7 @@ test_dashboard_tokens_and_views() {
 
 test_dashboard_once_rebuilds_from_tracker() {
   _ws
-  mkdir -p "$T/products"; mv "$WS" "$T/products/sample"; WS="$T/products/sample"
+  mkdir -p "$T/products"; mv "$WS" "$T/products/sample"; WS="$T/products/sample"; enable_product "$WS"
   export FACTORY_PRODUCTS_DIR="$T/products"
   printf 'x\n' > "$T/b"
   "$FACTORY_ROOT/trackers/local/adapter" --workspace "$WS" create --title "Q" --body-file "$T/b" --status planned >/dev/null

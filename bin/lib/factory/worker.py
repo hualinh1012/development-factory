@@ -50,10 +50,10 @@ class StepError(Exception):
 
 
 class Worker:
-    def __init__(self, step, product, agent=None, mode="local", run=None, tracker=None):
+    def __init__(self, step, product, agent=None, mode="local", run=None, tracker=None, allow_disabled=False):
         self.step = step
         self.sdef = config.step_def(step)
-        self.ws = config.Workspace.for_product(product)
+        self.ws = config.Workspace.for_product(product, allow_disabled=allow_disabled)
         self.product = product
         self.agent = agent
         self.mode = mode

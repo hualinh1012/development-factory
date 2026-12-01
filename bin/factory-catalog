@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""factory-catalog: which products the factory works on, on this machine (products/catalog.yaml).
+
+  factory-catalog list [--json]
+      Every product folder and catalog entry: onboarded, enabled, factory_version, note.
+  factory-catalog enable <product> [--note <text>]
+  factory-catalog disable <product> [--note <text>]
+      Switch the factory on or off for an onboarded product. Creates the catalog from
+      templates/products-catalog.yaml when it is missing.
+
+The catalog is opt-in and git-ignored: a product missing from it, or disabled, is left alone
+by the supervisor, the step worker, factory-up and the dashboard.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from factory import catalog, config  # noqa: E402
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="factory-catalog", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    ls = sub.add_parser("list")
+    ls.add_argument("--json", action="store_true")
+    for name in ("enable", "disable"):
+        s = sub.add_parser(name)
+        s.add_argument("product")
+        s.add_argument("--note")
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "list":
+            rows = catalog.rows()
+            if a.json:
+                print(json.dumps(rows, indent=1))
+            elif not rows:
+                print(f"no products under {config.products_dir()}")
+            else:
+                print(f"{'product':<24} {'onboarded':<10} {'enabled':<8} {'version':<10} note")
+                for r in rows:
+                    flag = "yes" if r["onboarded"] else ("missing" if not r["present"] else "no")
+                    print(f"{r['product']:<24} {flag:<10} {'yes' if r['enabled'] else 'no':<8} "
+                          f"{r['factory_version'] or '-':<10} {r['note']}")
+            return 0
+        on = a.cmd == "enable"
+        ws = os.path.join(config.products_dir(), a.product)
+        if on and not config.onboarded(ws):
+            raise config.ConfigError(f"product '{a.product}' is not onboarded: {ws} has no .factory/repos.yaml "
+                                     "(use the product-onboard skill)")
+        catalog.set_enabled(a.product, on, a.note)
+        print(f"{a.product}: {'enabled' if on else 'disabled'} in {catalog.path()}")
+        return 0
+    except config.ConfigError as e:
+        print(f"factory-catalog: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

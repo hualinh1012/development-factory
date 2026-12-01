@@ -43,9 +43,14 @@ def onboarded(ws):
 
 
 def product_names():
-    """The onboarded products on this machine: folders under products/ that have .factory/repos.yaml."""
+    """The products the factory works on here: folders under products/ that have .factory/repos.yaml
+    and are enabled in products/catalog.yaml."""
+    from . import catalog
     d = products_dir()
-    return sorted(n for n in os.listdir(d) if onboarded(os.path.join(d, n))) if os.path.isdir(d) else []
+    if not os.path.isdir(d):
+        return []
+    on = {n for n, e in catalog.load().items() if e["enabled"]}
+    return sorted(n for n in os.listdir(d) if n in on and onboarded(os.path.join(d, n)))
 
 
 def load_yaml(path):
@@ -139,12 +144,17 @@ class Workspace:
         return os.path.join(self.path, override) if override else factory_file(self.path, default)
 
     @classmethod
-    def for_product(cls, product):
+    def for_product(cls, product, allow_disabled=False):
         p = os.path.join(products_dir(), product)
         if not os.path.isdir(p):
             raise ConfigError(f"no workspace at {p} (run bin/bootstrap.sh first)")
         if not onboarded(p):
             raise ConfigError(f"product '{product}' is not onboarded: {p} has no .factory/ (use the product-onboard skill)")
+        if not allow_disabled:
+            from . import catalog
+            why = catalog.disabled_reason(product)
+            if why:
+                raise ConfigError(why)
         return cls(p)
 
     @property
