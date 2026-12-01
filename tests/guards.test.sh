@@ -302,3 +302,77 @@ test_glab_body_expansion_follows_quoting() {
   assert_exit 2 _run_cmd "glab mr create -t t -d \"Uses \`foo\` helper\""
   assert_exit 2 _run_cmd "glab mr create -t t -d \$X"
 }
+
+# ---- round 4
+test_wrapper_substitution_into_glab_denied() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "parallel glab mr note 1 -m {} ::: /merge"
+  assert_exit 2 _run_cmd "parallel glab mr note 1 -m ::: /merge"
+  assert_exit 2 _run_cmd "find . -name x -exec glab mr note 1 -m {} \;"
+  assert_exit 2 _git_cmd "echo merge | xargs gh pr"
+  assert_exit 2 _git_cmd "echo --force | xargs git push origin feat"
+  assert_exit 0 _git_cmd "git ls-files -z | xargs -0 git add"
+}
+test_env_split_string_reanalysed() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "env -S 'xargs -I{} glab mr note 1 -m {}'"
+  assert_exit 2 _git_cmd "env -iS 'gh pr merge 1'"
+  assert_exit 2 _git_cmd "env --sp 'gh pr merge 1'"
+  assert_exit 2 _git_cmd "env - gh pr merge 1"
+}
+test_parallel_command_strings_checked() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd 'parallel "gh pr merge {}" ::: 1'
+  assert_exit 2 _git_cmd "parallel -j2 'gh pr merge' ::: 1"
+  assert_exit 2 _git_cmd "parallel ::: 'gh pr merge 1'"
+  assert_exit 2 _git_cmd 'parallel echo "x; gh pr merge 1" ::: 1'
+}
+test_wrapper_value_options_skipped() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "xargs --max-args 1 gh pr merge"
+  assert_exit 2 _git_cmd "xargs --delimiter , gh pr merge"
+  assert_exit 2 _git_cmd "xargs --replace gh pr merge"
+  assert_exit 2 _git_cmd "timeout --signal KILL 5 glab mr merge 1"
+  assert_exit 2 _git_cmd "timeout --kill-after 1 5 gh pr merge 1"
+  assert_exit 2 _git_cmd "timeout --weird X 5 gh pr merge 1"
+  assert_exit 2 _git_cmd "sudo -u root gh pr merge 1"
+  assert_exit 2 _git_cmd "sudo -nu root gh pr merge 1"
+  assert_exit 2 _git_cmd "doas -u root glab mr merge 1"
+  assert_exit 0 _run_cmd "timeout 5 git status"
+  assert_exit 0 _run_cmd "timeout -s KILL 5 git status"
+  assert_exit 0 _git_cmd "sudo -n true"
+}
+test_exe_program_names_normalised() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "gh.exe pr merge 1"
+  assert_exit 2 _git_cmd "GLAB.EXE mr merge 1"
+  assert_exit 2 _git_cmd "C:/tools/git.exe push --force origin feat"
+  assert_exit 2 _run_cmd "py -3 trackers/jira/adapter list"
+}
+test_runtime_command_words_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd '$(echo gh) pr merge 1'
+  assert_exit 2 _run_cmd 'eval "$(echo gh pr merge 1)"'
+  assert_exit 2 _run_cmd '`echo gh` pr merge 1'
+  assert_exit 2 _run_cmd '$GH pr merge 1'
+  assert_exit 2 _run_cmd 'bash -c "$X"'
+  assert_exit 2 _run_cmd 'env -S "$X"'
+  assert_exit 0 _run_cmd "bash -c 'echo \$HOME'"
+  assert_exit 0 _run_cmd 'x=$(git rev-parse HEAD)'
+}
+test_hash_comment_ends_at_newline() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "echo a # it's
+git push --force origin feat # it's"
+  assert_exit 0 _git_cmd "echo hi # gh pr merge 1"
+  assert_exit 0 _run_cmd 'git commit -m "fix #12"'
+  assert_exit 0 _run_cmd 'gh pr comment 1 -b "see #3"'
+  assert_exit 0 _run_cmd "git log --format='%H;%s'"
+}
+test_glab_api_f_cluster_without_field_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api projects/1/merge_requests/2/notes -fi body=/merge"
+  assert_exit 2 _run_cmd "glab api projects/1/merge_requests/2/notes -Fi body=/merge"
+  assert_exit 0 _run_cmd "glab api -iXPOST projects/1/merge_requests/2/notes -fbody=hi"
+  assert_exit 0 _run_cmd 'glab mr note 2 -m "LGTM"'
+}

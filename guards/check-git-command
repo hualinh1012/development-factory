@@ -16,9 +16,42 @@ from common import ALLOW, _git, default_branches, deny  # noqa: E402
 
 WRAPPERS = {"env", "command", "builtin", "time", "nice", "nohup", "exec", "xargs", "sudo", "doas",
             "then", "do", "else", "elif", "if", "while", "until", "!", "timeout", "stdbuf"}
+# wrapper options that take a separate value (short ones also at the end of a cluster: -nu root)
+WRAP_VALUE_OPTS = {
+    "nice": {"-n", "--adjustment"},
+    "env": {"-u", "-C", "-P", "--unset", "--chdir"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "xargs": {"-s", "-n", "-I", "-P", "-L", "-d", "-a", "-E", "--max-args", "--max-procs", "--delimiter",
+              "--arg-file", "--max-chars", "--process-slot-var"},
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "--user", "--group", "--close-from",
+             "--chdir", "--host", "--prompt", "--other-user", "--role", "--type", "--command-timeout"},
+    "doas": {"-u", "-C"},
+    "exec": {"-a"},
+    "time": {"-f", "-o", "--format", "--output"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+HOSTS = ("git", "gh", "glab")
+# git subcommands that stay safe when xargs/parallel/find -exec add arguments to them
+GIT_VIA_SAFE = {"add", "rm", "mv", "log", "show", "diff", "blame", "status", "ls-files", "grep", "cat-file",
+                "rev-parse", "check-ignore", "hash-object"}
 GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 MAX_DEPTH = 4
+
+
+def in_run():
+    return os.environ.get("FACTORY_RUN") == "1"
+
+
+def progname(tok):
+    """Program name of a command word: lower-case basename (either slash), without a Windows `.exe`."""
+    b = re.split(r"[\\/]", tok)[-1].lower()
+    return b[:-4] if b.endswith(".exe") else b
+
+
+def first_word(tok):
+    w = tok.split()
+    return progname(w[0]) if w else ""
 
 
 def unquote_twice(s):
@@ -36,8 +69,12 @@ def short_cluster(arg):
 
 
 def raw_split(text):
-    """Split `text` at unquoted ; & | ( ) and newlines, keeping each raw piece."""
-    parts, cur, q, i = [], [], None, 0
+    """Split `text` at unquoted ; & | ( ) and newlines, keeping each raw piece.
+
+    An unquoted `#` at the start of a word begins a comment that runs to the end of the line
+    (quotes inside it open nothing); `a#b` stays a plain word.
+    """
+    parts, cur, q, i, word_start = [], [], None, 0, True
     while i < len(text):
         c = text[i]
         if q == "'":
@@ -46,17 +83,25 @@ def raw_split(text):
         elif c == "\\" and i + 1 < len(text):
             cur.append(text[i:i + 2])
             i += 1
+            word_start = False
         elif q == '"':
             cur.append(c)
             q = None if c == '"' else q
         elif c in "'\"":
             q = c
             cur.append(c)
+            word_start = False
+        elif c == "#" and word_start:
+            j = text.find("\n", i)
+            i = len(text) if j < 0 else j
+            continue
         elif c in ";&|()\n":
             parts.append("".join(cur))
             cur = []
+            word_start = True
         else:
             cur.append(c)
+            word_start = c in " \t"
         i += 1
     parts.append("".join(cur))
     return parts
@@ -102,39 +147,57 @@ def split_segments(text):
 
 
 def unwrap(argv):
-    """Drop env assignments and wrapper commands (and their options) in front of a command."""
-    changed = True
-    while argv and changed:
-        changed = False
-        while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
-            argv, changed = argv[1:], True
-        if argv and os.path.basename(argv[0]) in WRAPPERS:
-            w = os.path.basename(argv[0])
-            argv, changed = argv[1:], True
-            while argv and argv[0].startswith("-"):
-                if w == "env" and (argv[0] in ("-S", "--split-string") or argv[0].startswith("--split-string=") or
-                                   (argv[0].startswith("-S") and not argv[0].startswith("--"))):
-                    val = argv[0].split("=", 1)[1] if argv[0].startswith("--split-string=") else \
-                        (argv[1] if argv[0] in ("-S", "--split-string") and len(argv) > 1 else argv[0][2:])
-                    rest = argv[2:] if argv[0] in ("-S", "--split-string") else argv[1:]
-                    try:
-                        argv = shlex.split(val) + rest
-                    except ValueError:
-                        argv = val.split() + rest
+    """Drop env assignments and wrapper commands (and their options) in front of a command.
+
+    Returns (argv, wrappers, split, opts): the wrapped command, the wrappers stripped, the string
+    an `env -S` would run (else None), and whether any wrapper option was skipped.
+    """
+    wrappers, opts = [], False
+    while argv:
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+            argv = argv[1:]
+            continue
+        w = progname(argv[0])
+        if w not in WRAPPERS:
+            break
+        wrappers.append(w)
+        argv = argv[1:]
+        vals = WRAP_VALUE_OPTS.get(w, set())
+        longs = [v for v in vals if v.startswith("--")]
+        while argv and argv[0].startswith("-") and (argv[0] != "-" or w == "env"):
+            a, argv, opts = argv[0], argv[1:], True
+            if a == "--":
+                break
+            if a.startswith("--"):
+                name, eq, val = a.partition("=")
+                if w == "env" and len(name) >= 3 and "--split-string".startswith(name):
+                    if not eq and argv:
+                        val, argv = argv[0], argv[1:]
+                    return argv, wrappers, val, opts
+                if not eq and argv and len(name) >= 3 and any(full.startswith(name) for full in longs):
+                    argv = argv[1:]
+                continue
+            body = a[1:]
+            for k, c in enumerate(body):
+                tail = body[k + 1:]
+                if w == "env" and c == "S":
+                    if not tail and argv:
+                        tail, argv = argv[0], argv[1:]
+                    return argv, wrappers, tail, opts
+                if "-" + c in vals:
+                    if not tail and argv:
+                        argv = argv[1:]
                     break
-                takes = (w == "nice" and argv[0] == "-n") or (w == "env" and argv[0] in ("-u", "-C")) or \
-                        (w == "timeout" and argv[0] in ("-s", "-k")) or \
-                        (w == "xargs" and argv[0] in ("-s", "-n", "-I", "-P", "-L", "-d", "-a", "-E"))
-                argv = argv[2:] if takes else argv[1:]
-            if w == "timeout" and argv and re.match(r"^\d", argv[0]):
-                argv = argv[1:]
-    return argv
+        if w == "timeout" and argv and re.match(r"^\d", argv[0]):
+            argv = argv[1:]
+    return argv, wrappers, None, opts
 
 
 class Checker:
     def __init__(self):
         self.cwd = os.getcwd()
         self.expands = False
+        self.via = None  # "xargs", "parallel" or "find -exec" while checking a command they run
 
     def analyze(self, text, depth=0):
         if depth > MAX_DEPTH:
@@ -149,30 +212,52 @@ class Checker:
 
     def segment(self, argv, depth, raw=""):
         self.expands = expands_outside_single_quotes(raw)
-        names = [os.path.basename(t) for t in argv]
-        if os.environ.get("FACTORY_RUN") == "1" and "xargs" in names and "glab" in names:
-            deny("glab may not be run through xargs in factory runs (its arguments cannot be checked)")
-        argv = unwrap(argv)
-        if not argv:
-            return
-        prog = os.path.basename(argv[0])
+        argv, wrappers, split, opts = unwrap(argv)
+        prev = self.via
+        if "xargs" in wrappers:
+            self.via = "xargs"
+        try:
+            if split is not None:
+                self.no_runtime_text(split, "env -S")
+                self.analyze(" ".join([split] + [shlex.quote(a) for a in argv]), depth + 1)
+            elif argv:
+                self.command(argv, depth, raw, bool(wrappers) and opts)
+        finally:
+            self.via = prev
+
+    def no_runtime_text(self, text, what):
+        """In runs, a command string the shell builds at run time cannot be checked."""
+        if in_run() and self.expands and ("$" in text or "`" in text):
+            deny(f"{what} with shell expansion cannot be checked in factory runs")
+
+    def command(self, argv, depth, raw, wrapped_with_opts):
+        prog = progname(argv[0])
+        if in_run() and self.expands and ("$" in argv[0] or "`" in argv[0]):
+            deny("a command name built at run time cannot be checked in factory runs")
         if prog == "cd":
             target = argv[1] if len(argv) > 1 else os.path.expanduser("~")
             self.cwd = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
             return
         self.check_adapter(argv)
+        if wrapped_with_opts and prog not in HOSTS and prog not in SHELLS | {"eval", "find", "parallel"} and \
+                any(first_word(a) in HOSTS for a in argv[1:]):
+            deny("wrapper options hide which command runs (git/gh/glab named but not parsed)")
+        if self.via:
+            self.check_via(prog, argv)
         if prog == "eval":
+            self.no_runtime_text(" ".join(argv[1:]), "eval")
             self.analyze(" ".join(argv[1:]), depth + 1)
             return
         if prog == "find":
             self.find_exec(argv, depth, raw)
             return
         if prog == "parallel":
-            self.parallel(argv, depth, raw)
+            self.parallel(argv, depth)
             return
         if prog in SHELLS:
             for i, a in enumerate(argv[1:], 1):
                 if a.startswith("-") and "c" in a.lstrip("-") and i + 1 < len(argv):
+                    self.no_runtime_text(argv[i + 1], f"{prog} -c")
                     self.analyze(argv[i + 1], depth + 1)
                     return
             return
@@ -185,41 +270,67 @@ class Checker:
         if prog == "git":
             self.check_git(argv[1:])
 
+    def check_via(self, prog, argv):
+        """xargs, parallel and find -exec add or substitute arguments ({} and friends) we cannot see."""
+        if prog in ("gh", "glab"):
+            deny(f"{prog} may not be run through {self.via} (the arguments it adds cannot be checked)")
+        if prog == "git":
+            args, i = argv[1:], 0
+            while i < len(args) and args[i].startswith("-"):
+                i += 2 if args[i] in GIT_GLOBAL_WITH_VALUE else 1
+            sub = args[i] if i < len(args) else ""
+            if sub not in GIT_VIA_SAFE:
+                deny(f"git {sub} may not be run through {self.via} (the arguments it adds cannot be checked)")
+
     def find_exec(self, argv, depth, raw):
         """`find ... -exec CMD ;` runs CMD: check it as a command of its own."""
-        i = 0
-        while i < len(argv):
-            if argv[i] in ("-exec", "-execdir", "-ok", "-okdir"):
-                j = i + 1
-                while j < len(argv) and argv[j] not in (";", "+"):
-                    j += 1
-                if j > i + 1:
-                    self.segment(argv[i + 1:j], depth + 1, raw)
-                i = j
-            i += 1
+        prev, self.via = self.via, "find -exec"
+        try:
+            i = 0
+            while i < len(argv):
+                if argv[i] in ("-exec", "-execdir", "-ok", "-okdir"):
+                    j = i + 1
+                    while j < len(argv) and argv[j] not in (";", "+"):
+                        j += 1
+                    if j > i + 1:
+                        self.segment(argv[i + 1:j], depth + 1, raw)
+                    i = j
+                i += 1
+        finally:
+            self.via = prev
 
-    def parallel(self, argv, depth, raw):
-        """`parallel [opts] CMD ::: args` runs CMD: check it; deny if it hides git/gh/glab."""
+    def parallel(self, argv, depth):
+        """`parallel [opts] CMD ::: args` runs CMD through a shell: check it; deny if it hides git/gh/glab."""
         args = argv[1:]
         end = next((k for k, a in enumerate(args) if a.startswith(":::")), len(args))
-        args = args[:end]
+        args, tail = args[:end], args[end:]
         k = 0
         while k < len(args) and args[k].startswith("-"):
-            k += 2 if args[k] in ("-j", "-n", "-N", "-S", "-a", "-L", "-P", "--jobs", "--sshlogin", "--arg-file",
-                                  "--max-args", "--delimiter", "-d") else 1
+            k += 2 if args[k] in ("-j", "-n", "-N", "-S", "-a", "-L", "-P", "-I", "--jobs", "--sshlogin",
+                                  "--arg-file", "--max-args", "--delimiter", "-d", "--replace") else 1
         cmd = args[k:]
-        if cmd and os.path.basename(cmd[0]) in ("git", "gh", "glab", "env", "eval", "find", *SHELLS, *WRAPPERS):
-            self.segment(cmd, depth + 1, raw)
-        elif any(os.path.basename(a) in ("git", "gh", "glab") for a in cmd):
-            deny("parallel command names git/gh/glab but cannot be parsed")
+        prev, self.via = self.via, "parallel"
+        try:
+            if not cmd:  # `parallel ::: CMD...` runs each argument as a command
+                for a in tail:
+                    if not a.startswith(":::"):
+                        self.analyze(a, depth + 1)
+                return
+            text = " ".join(cmd)
+            self.analyze(text, depth + 1)
+            if first_word(text) not in HOSTS and first_word(text) not in SHELLS and \
+                    any(progname(w) in HOSTS for w in text.split()):
+                deny("parallel command names git/gh/glab but cannot be parsed")
+        finally:
+            self.via = prev
 
     def check_adapter(self, argv):
         """Agents never call trackers/<type>/adapter in a run (cwd-aware, looks through interpreters)."""
-        if os.environ.get("FACTORY_RUN") != "1":
+        if not in_run():
             return
-        prog = os.path.basename(argv[0])
+        prog = progname(argv[0])
         cands = [argv[0]]
-        if re.fullmatch(r"python3?(\.\d+)?", prog) or prog in SHELLS:
+        if re.fullmatch(r"py|python3?(\.\d+)?", prog) or prog in SHELLS:
             cands += [a for a in argv[1:] if not a.startswith("-")]
         for a in cands:
             p = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(a)))
@@ -233,7 +344,7 @@ class Checker:
             deny("merging PRs is a human checkpoint (gh pr merge is not allowed)")
         if "api" in words and any(re.search(r"/pulls/\d+/merge\b", a) for a in args):
             deny("merging PRs through the API is not allowed")
-        if os.environ.get("FACTORY_RUN") == "1":
+        if in_run():
             self.check_gh_in_run(args, words)
 
     def check_gh_in_run(self, args, words):
@@ -254,7 +365,7 @@ class Checker:
 
     # ---- glab
     VALUE_FLAGS = ("-R", "--repo", "--hostname", "-g", "--group")
-    QUICK = re.compile(r"^\s*/[A-Za-z]", re.M)
+    QUICK = re.compile(r"\s*/[A-Za-z]")
     BODY_NAMES = {"body", "note", "description", "title"}
 
     @staticmethod
@@ -273,6 +384,8 @@ class Checker:
                 if c == "i":
                     continue
                 if c in "XfFH":
+                    if c in "fF" and body and "=" not in body:
+                        deny(f"glab api cluster -{c}{body} cannot be read as a field in factory runs")
                     if body:
                         val = body[1:] if body.startswith("=") else body
                     elif i < len(args):
@@ -336,8 +449,8 @@ class Checker:
     def check_body(self, text, what):
         if text is None or text == "-" or text.startswith("@") or (self.expands and ("$" in text or "`" in text)):
             deny(f"glab {what} body must be a plain inline literal (no shell expansion or files) so it can be checked in factory runs")
-        # split_segments turns newlines into " ; " even inside quotes, so treat that as a line break too
-        if self.QUICK.search(text.replace(" ; ", "\n")):
+        # quoted newlines survive tokenising; splitlines also breaks at \r and other line separators
+        if any(self.QUICK.match(line) for line in text.splitlines()):
             deny(f"GitLab quick actions (a line starting with /) are not allowed in {what}; they can merge, label or close")
 
     def check_glab(self, args):
@@ -351,7 +464,7 @@ class Checker:
         if words[:1] == ["api"] and any(re.search(r"/merge_requests/\d+/(merge|approve|unapprove)\b", unquote_twice(a))
                                         for a in args):
             deny("merging or approving MRs through the API is not allowed")
-        if os.environ.get("FACTORY_RUN") == "1":
+        if in_run():
             self.check_glab_in_run(args, words)
 
     def check_glab_in_run(self, args, words):
