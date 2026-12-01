@@ -7,8 +7,6 @@ from .base import GitHost, GitHostError
 from .github import GitHubHost
 from .gitlab import GitLabHost
 
-_HOSTS = {"github.com": GitHubHost, "gitlab.com": GitLabHost}
-
 
 def _backend(host):
     if host not in ("github", "gitlab"):
@@ -17,12 +15,12 @@ def _backend(host):
 
 
 def for_url(url):
-    """The backend for a PR URL, by its host."""
+    """The backend for a PR URL, by its host: gitlab.com is GitLab; any other https host is GitHub, since
+    `gh` serves GitHub Enterprise and every host it is configured for. A string that is no URL raises."""
     m = re.match(r"^https?://(?:[^@/]+@)?([^/:]+)", url or "", re.I)
-    cls = _HOSTS.get(m.group(1).lower()) if m else None
-    if not cls:
+    if not m:
         raise GitHostError(f"no git host for URL: {url}")
-    return cls()
+    return GitLabHost() if m.group(1).lower() == "gitlab.com" else GitHubHost()
 
 
 def for_repo(repo_cfg):

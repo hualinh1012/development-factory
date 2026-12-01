@@ -8,8 +8,9 @@ test_for_url_picks_host() {
   assert_eq "github" "$(_py 'print(githost.for_url("https://GitHub.com/o/r/pull/1").name)')"
 }
 
-test_for_url_rejects_unknown_host() {
-  assert_contains "$(_py 'githost.for_url("https://example.com/o/r/pull/1")' 2>&1 || true)" "GitHostError"
+test_for_url_other_https_host_is_github_and_non_url_raises() {
+  assert_eq "github" "$(_py 'print(githost.for_url("https://ghe.example.com/o/r/pull/3").name)')"
+  assert_contains "$(_py 'githost.for_url("x")' 2>&1 || true)" "GitHostError"
 }
 
 test_for_repo_uses_configured_host() {
