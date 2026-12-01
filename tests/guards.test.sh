@@ -110,3 +110,63 @@ test_remote_head_and_repos_yaml_branch_both_guarded() {
   assert_exit 2 _git_cmd "git push origin develop"   # repos.yaml branch
   assert_exit 0 _git_cmd "git push origin feat/x"
 }
+
+# ---- glab and tracker adapters
+_run_cmd() { FACTORY_RUN=1 "$G/check-git-command" "$1"; }
+
+test_glab_mr_merge_denied() { _repo_with_origin; assert_exit 2 _git_cmd "glab mr merge 12 --squash"; assert_exit 2 _run_cmd "glab mr merge 12"; }
+test_glab_mr_approve_denied() { _repo_with_origin; assert_exit 2 _git_cmd "glab mr approve 12"; assert_exit 2 _git_cmd "env glab mr approve 12"; }
+test_glab_api_merge_denied() {
+  _repo_with_origin
+  assert_exit 2 _git_cmd "glab api -X PUT projects/1/merge_requests/2/merge"
+  assert_exit 2 _git_cmd "glab api --method POST projects/1/merge_requests/2/approve"
+  assert_exit 2 _git_cmd "bash -c 'glab api -X PUT projects/1/merge_requests/2/merge'"
+}
+test_glab_label_denied_in_run() { _repo_with_origin; assert_exit 2 _run_cmd "glab label create x"; assert_exit 0 _git_cmd "glab label list"; }
+test_glab_issue_close_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab issue close 3"
+  assert_exit 2 _run_cmd "glab mr close 3"
+  assert_exit 2 _run_cmd "glab mr delete 3"
+  assert_exit 0 _git_cmd "glab issue close 3"
+}
+test_glab_mr_update_label_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab mr update 3 --label factory:x"
+  assert_exit 2 _run_cmd "glab mr update 3 --unlabel factory:x"
+  assert_exit 2 _run_cmd "glab mr update 3 --remove-source-branch"
+  assert_exit 2 _run_cmd "glab mr update 3 --ready"
+  assert_exit 0 _run_cmd "glab mr update 3 --title t"
+}
+test_glab_api_put_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "glab api -X PUT projects/1/issues/3"
+  assert_exit 2 _run_cmd "glab api --method=DELETE projects/1/labels/2"
+  assert_exit 2 _run_cmd "glab api -XPOST projects/1/labels"
+  assert_exit 2 _run_cmd "glab api projects/1/issues/3 -f state_event=close"
+}
+test_glab_mr_create_label_allowed_in_run() {
+  _repo_with_origin
+  assert_exit 0 _run_cmd "glab mr create --draft --label factory:x --title t"
+}
+test_glab_api_get_allowed_in_run() {
+  _repo_with_origin
+  assert_exit 0 _run_cmd "glab api projects/1/merge_requests/2"
+  assert_exit 0 _run_cmd "glab api -X GET projects/1/merge_requests/2/notes"
+  assert_exit 0 _run_cmd "glab mr view 2"
+  assert_exit 0 _run_cmd "glab mr diff 2"
+  assert_exit 0 _run_cmd "glab ci status"
+}
+test_glab_api_post_note_allowed_in_run() {
+  _repo_with_origin
+  assert_exit 0 _run_cmd "glab api -X POST projects/1/merge_requests/2/notes -f body=hi"
+  assert_exit 0 _run_cmd "glab api -X POST projects/1/merge_requests -f title=t"
+  assert_exit 0 _run_cmd "glab mr note 2 -m hi"
+}
+test_adapter_denied_in_run() {
+  _repo_with_origin
+  assert_exit 2 _run_cmd "trackers/jira/adapter --workspace /w comment 1 hi"
+  assert_exit 2 _run_cmd "python3 /f/trackers/github/adapter list"
+  assert_exit 2 _run_cmd "bash -c '\$FACTORY_ROOT/trackers/gitlab/adapter x'"
+  assert_exit 0 _git_cmd "trackers/jira/adapter --workspace /w list"
+}

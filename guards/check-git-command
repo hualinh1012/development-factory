@@ -108,6 +108,15 @@ class Checker:
         if prog == "gh":
             self.check_gh(argv[1:])
             return
+        if prog == "glab":
+            self.check_glab(argv[1:])
+            return
+        if os.environ.get("FACTORY_RUN") == "1":
+            for a in argv[:2]:
+                if re.search(r"(^|/)trackers/[^/]+/adapter$", a):
+                    deny("agents may not call tracker adapters; end the run with result.json")
+                if os.path.basename(a) not in ("python3", "python") and not a.endswith("/adapter"):
+                    break
         if prog == "git":
             self.check_git(argv[1:])
 
@@ -136,6 +145,64 @@ class Checker:
         if "api" in words and any(re.search(r"/(labels|issues/\d+/labels)\b", a) or
                                   re.search(r"/issues/\d+$", a) and "-X" in args for a in args):
             deny("changing labels or issue state through the API is not allowed in factory runs")
+
+    # ---- glab
+    @staticmethod
+    def glab_method(args):
+        """The HTTP method a `glab api` call uses (explicit -X/--method, else GET)."""
+        method = None
+        for i, a in enumerate(args):
+            if a in ("-X", "--method") and i + 1 < len(args):
+                method = args[i + 1]
+            elif a.startswith("--method="):
+                method = a.split("=", 1)[1]
+            elif a.startswith("-X") and len(a) > 2:
+                method = a[2:]
+        return (method or "").upper()
+
+    def check_glab(self, args):
+        words = [a for a in args if not a.startswith("-")]
+        if words[:2] in (["mr", "merge"], ["mr", "approve"]):
+            deny(f"glab mr {words[1]} is a human checkpoint and is not allowed")
+        if words[:1] == ["api"] and any(re.search(r"/merge_requests/\d+/(merge|approve|unapprove)\b", a) for a in args):
+            deny("merging or approving MRs through the API is not allowed")
+        if os.environ.get("FACTORY_RUN") == "1":
+            self.check_glab_in_run(args, words)
+
+    def check_glab_in_run(self, args, words):
+        """Only the step worker sets status labels, closes tickets and un-drafts."""
+        top = words[:2]
+        if top[:1] == ["label"]:
+            deny("agents may not manage labels; the step worker sets them from result.json")
+        if top[:1] in (["issue"], ["mr"]) and len(top) > 1:
+            if top[1] in ("close", "reopen", "delete", "merge", "approve", "revoke"):
+                deny(f"glab {top[0]} {top[1]} is not allowed in factory runs; the step worker changes ticket state")
+            if top[1] == "update" and any(a.split("=", 1)[0] in ("--label", "-l", "--unlabel", "--remove-source-branch", "--ready")
+                                          for a in args):
+                deny("agents may not change labels, branch cleanup or draft state; end the run with result.json")
+            if top[1] == "create" and top[0] == "issue" and any(a.split("=", 1)[0] in ("--label", "-l") for a in args):
+                deny("agents may not create labelled tickets; list them in result.json create_tickets")
+        if top[:1] == ["api"]:
+            paths, skip = [], False
+            for a in args[args.index("api") + 1:] if "api" in args else []:
+                if skip:
+                    skip = False
+                elif a in ("-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "--hostname"):
+                    skip = True
+                elif not a.startswith("-"):
+                    paths.append(a)
+            method = self.glab_method(args)
+            writes = any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=", "--input="))
+                         for a in args)
+            if not method and not writes:
+                return
+            method = method or "POST"
+            path = (paths[0] if paths else "").split("?", 1)[0].rstrip("/")
+            if method == "GET" and not writes:
+                return
+            if method == "POST" and (path.endswith("/notes") or re.fullmatch(r"/?(api/v4/)?projects/[^/]+/merge_requests", path)):
+                return
+            deny("glab api writes other than MR notes and MR creation are not allowed in factory runs")
 
     # ---- git
     def check_git(self, args):
