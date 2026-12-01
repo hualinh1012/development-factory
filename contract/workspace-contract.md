@@ -90,7 +90,7 @@ The optional third column counts as a tracker status only when its table header 
 
 ### Credentials
 
-The step worker reads `FACTORY_JIRA_EMAIL` and `FACTORY_JIRA_API_TOKEN` (a `jira` tracker) and `FACTORY_GITLAB_TOKEN` (a `gitlab` host), beside `FACTORY_GH_TOKEN`. Agents never get the Jira ones; they read the ticket from `ticket.json` in the result folder. Agents get a GitLab token only for an agent account that may push branches and open and comment on MRs.
+Credentials come only from the environment of the shell that starts the worker; which variable holds what, and what agents see, is in [D §3](../docs/architecture/D-technology-architecture.md#3-identity-and-access).
 
 ## `factory-policy.yaml`
 
