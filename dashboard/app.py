@@ -48,6 +48,7 @@ class View:
         self.run_ids = set()
         self.only = products
         self.tracked = {}
+        self.trackers = {}          # product -> its tracker, for how people write a ticket's id (`ref`)
 
     # ---------------------------------------------------------- sync
     def product_names(self):
@@ -62,6 +63,7 @@ class View:
                 if not ws.tracker_cfg.get("type"):
                     continue
                 tr = load_tracker(ws)
+                self.trackers[p] = tr
                 open_ = tr.list_all()
                 with self.lock:
                     cur = self.products.setdefault(p, {"tickets": {}, "synced_at": None, "error": None})
@@ -162,6 +164,13 @@ class View:
                 "in_transition": [t["id"] for t in tickets if t.get("in_transition")],
                 "synced_at": (self.products.get(p) or {}).get("synced_at"),
                 "error": (self.products.get(p) or {}).get("error")}
+
+    def ref(self, p, tid):
+        """How the product's tracker writes a ticket id (`#12`, or a Jira key `EX-12` as is)."""
+        tr = self.trackers.get(p)
+        if tr is not None:
+            return tr.ref(tid)
+        return "#" + str(tid) if str(tid).isdigit() else str(tid)
 
     def ticket(self, p, tid):
         with self.lock:
@@ -410,7 +419,7 @@ def make_handler(view):
                 cols = ""
                 for c in pl["columns"]:
                     def li(items, extra=""):
-                        return "".join(f"<div><a href='/t/{_e(p[1])}/{_e(i['id'])}'>#{_e(i['id'])}</a> "
+                        return "".join(f"<div><a href='/t/{_e(p[1])}/{_e(i['id'])}'>{_e(view.ref(p[1], i['id']))}</a> "
                                        f"{_e(i['title'][:60])} <span class=mut>{_e(i.get('age_h'))}h</span>"
                                        f"{(' <span class=tag>' + _e(i['run']) + '</span>') if i.get('run') else ''}"
                                        f"</div>" for i in items) or "<div class=mut>—</div>"
@@ -433,18 +442,18 @@ def make_handler(view):
                     + "".join(f"<div class=mut>{_e(k)}: {_e(v)}</div>" for k, v in (r.get("links") or {}).items())
                     + (f"<div class=mut>next: {_e(r.get('next'))}</div>" if r.get("next") else "") + "</div>"
                     for r in t["reports"])
-                return self._send(200, _page(f"#{t['id']} {t['title']}",
+                return self._send(200, _page(f"{view.ref(p[1], t['id'])} {t['title']}",
                                              f"<p>Status <span class=tag>{_e(t['status'])}</span> · size "
                                              f"{_e(t.get('size') or '—')}</p>{items or '<p class=mut>No reports yet.</p>'}"), H)
             if p == ["needs"]:
                 rows = "".join(f"<tr><td>{_e(x['product'])}</td><td><a href='/t/{_e(x['product'])}/{_e(x['id'])}'>"
-                               f"#{_e(x['id'])}</a> {_e(x['title'])}</td><td><span class=tag>{_e(x['status'])}</span>"
+                               f"{_e(view.ref(x['product'], x['id']))}</a> {_e(x['title'])}</td><td><span class=tag>{_e(x['status'])}</span>"
                                f"</td><td>{_e(x['age_h'])}h</td></tr>" for x in view.needs_person())
                 return self._send(200, _page("Needs a person", "<table><tr><th>Product</th><th>Ticket</th>"
                                              f"<th>Status</th><th>Waiting</th></tr>{rows}</table>"), H)
             if p == ["runs"]:
                 rows = "".join(f"<tr><td class=mut>{_e(r.get('ts'))}</td><td>{_e(r.get('product'))}</td>"
-                               f"<td>{_e(r.get('step'))}</td><td>#{_e(r.get('ticket'))}</td><td>{_e(r.get('outcome'))}"
+                               f"<td>{_e(r.get('step'))}</td><td>{_e(view.ref(r.get('product'), r.get('ticket')))}</td><td>{_e(r.get('outcome'))}"
                                f"</td><td>{_e(r.get('label_after'))}</td><td>{_e(r.get('agent'))} {_e(r.get('model'))} "
                                f"{_e(r.get('model_name') or '')}</td><td>{_e(r.get('duration_s'))}s</td>"
                                f"<td>{('$%.2f' % _cost(r)) if _cost(r) else ''}</td></tr>" for r in view.recent_runs())
