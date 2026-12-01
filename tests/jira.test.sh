@@ -51,7 +51,7 @@ test_jira_list_and_get() {
   assert_eq "EX-2 two designing open 2020-01-02T00:00:00Z" \
     "$(jq -r '[.id, .title, .status, .state, .created_at] | join(" ")' <<<"$out")"
   assert_contains "$(jq -r .url <<<"$out")" "/browse/EX-2"
-  assert_contains "$(cat "$JD/requests.log")" "POST /rest/api/2/search"
+  assert_contains "$(cat "$JD/requests.log")" "POST /rest/api/2/search/jql"
   # a Done ticket is closed
   _jset '(.[] | select(.key == "EX-2")).category = "done"'
   assert_eq closed "$("${J[@]}" get EX-2 | jq -r .state)"
@@ -113,7 +113,7 @@ test_jira_intake_anded() {
   yq -i '.tracker.intake = "sprint in openSprints()"' "$D/.factory/repos.yaml"
   echo '{"sprint in openSprints()": ["EX-1"]}' > "$JD/intake.json"
   assert_eq "EX-1" "$("${J[@]}" list --status none | jq -r 'map(.id) | join(",")')"
-  local log; log="$(grep 'POST /rest/api/2/search' "$JD/requests.log")"
+  local log; log="$(grep 'POST /rest/api/2/search/jql' "$JD/requests.log")"
   assert_contains "$log" 'AND (sprint in openSprints())'
   assert_contains "$log" 'project = EX'
   : > "$JD/requests.log"
@@ -163,6 +163,22 @@ test_jira_close_off() {
   assert_eq "done open" "$("${J[@]}" get EX-1 | jq -r '.status + " " + .state')"
 }
 
+test_jira_close_unset_person_closes() {
+  _jira; _transitions
+  assert_eq False "$(_jira_py "print(tr.closes)")"
+  "${J[@]}" close EX-1 --status done >/dev/null
+  assert_not_contains "$(cat "$JD/requests.log")" "/transitions"
+  assert_eq "done open" "$("${J[@]}" get EX-1 | jq -r '.status + " " + .state')"
+  # an open `done` ticket is the normal case, not a reopened one
+  "$FACTORY_ROOT/bin/factory-supervise" p >/dev/null
+  assert_eq done "$("${J[@]}" get EX-1 | jq -r .status)"
+  # with close naming transitions, the same open ticket counts as reopened
+  yq -i '.tracker.close = {"done": "Done"}' "$D/.factory/repos.yaml"
+  assert_eq True "$(_jira_py "print(tr.closes)")"
+  "$FACTORY_ROOT/bin/factory-supervise" p >/dev/null
+  assert_eq triage "$("${J[@]}" get EX-1 | jq -r .status)"
+}
+
 test_jira_create_find_and_closed() {
   _jira
   printf 'body\n' > "$T/b"
@@ -187,7 +203,8 @@ import json
 json.dump([{'key': 'EX-%d' % n, 'summary': 's', 'labels': ['designing'], 'created': '2020-01-01T00:00:00.000+0000'}
            for n in range(1, 251)], open('$JD/issues.json', 'w'))"
   assert_eq 250 "$("${J[@]}" list --status designing --limit 1000 | jq length)"
-  assert_eq 3 "$(grep -c 'POST /rest/api/2/search' "$JD/requests.log")"
+  assert_eq 3 "$(grep -c 'POST /rest/api/2/search/jql' "$JD/requests.log")"
+  assert_contains "$(cat "$JD/requests.log")" '"nextPageToken": "200"'
   assert_eq "1 30" "$(_jira_py "
 import io, urllib.error
 from factory.trackers import jira

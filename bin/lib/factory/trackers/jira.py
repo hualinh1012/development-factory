@@ -10,8 +10,8 @@ repos.yaml:
     project: EX
     issue_type: Task                         # optional: the type of issues the factory creates
     intake: 'sprint in openSprints()'        # optional: JQL ANDed onto L1's queue only
-    close: {}                                # optional: {} = a person closes; or {done: Done,
-                                             #   wontfix: "Won't Do"} (transition or target status names)
+    close: {done: Done, wontfix: "Won't Do"} # optional: transition or target status names; unset or {}
+                                             #   = a person closes, the factory only labels
 
 Credentials: FACTORY_JIRA_EMAIL and FACTORY_JIRA_API_TOKEN (basic auth). Agents never get them.
 """
@@ -76,6 +76,12 @@ class JiraTracker(Tracker):
         proj = str(self.project)
         self._proj = proj if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", proj) else _q(proj)
 
+    @property
+    def closes(self):
+        """Only when `close` names transitions: unset means a person closes, as `{}` does (a Jira
+        workflow's Done transitions are the product's own)."""
+        return bool(self.ws.workflow["close"])
+
     def ref(self, tid):
         return str(tid)
 
@@ -114,16 +120,18 @@ class JiraTracker(Tracker):
         raise TrackerError(f"jira {method} {path} failed: rate limited")  # pragma: no cover
 
     def _search(self, jql, fields, limit=500):
-        out, at = [], 0
+        """Enhanced search (`search/jql`, which replaces `search` on Jira Cloud), paged by token."""
+        out, token = [], None
         while len(out) < limit:
-            r = self._req("POST", "search", {"jql": jql, "fields": fields, "startAt": at,
-                                             "maxResults": min(PAGE, limit - len(out))})
-            issues = r.get("issues") or []
-            out += issues
-            at += len(issues)
-            if not issues or at >= r.get("total", 0):
+            body = {"jql": jql, "fields": fields, "maxResults": min(PAGE, limit - len(out))}
+            if token:
+                body["nextPageToken"] = token
+            r = self._req("POST", "search/jql", body) or {}
+            out += r.get("issues") or []
+            token = r.get("nextPageToken")
+            if r.get("isLast", True) or not token:
                 break
-        return out
+        return out[:limit]
 
     def _norm(self, i):
         f = i.get("fields") or {}

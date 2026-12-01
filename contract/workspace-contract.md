@@ -86,7 +86,7 @@ The optional third column counts as a tracker status only when its table header 
 
 ## Workflow settings
 
-`tracker.intake`, `tracker.close`, `tracker.board` and a repo's `pr.ready` are optional; unset, each keeps the factory's default behaviour. `intake` narrows only L1's queue (tickets with no factory label). `close: {}` makes a person close tickets. `board` locates the Projects board for the status mirror. `pr.ready: person` leaves un-drafting a repo's PRs to a person.
+`tracker.intake`, `tracker.close`, `tracker.board` and a repo's `pr.ready` are optional; unset, each keeps the factory's default behaviour. `intake` narrows only L1's queue (tickets with no factory label). `close: {}` makes a person close tickets. On Jira, unset means a person closes. `board` locates the Projects board for the status mirror. `pr.ready: person` leaves un-drafting a repo's PRs to a person.
 
 ## `factory-policy.yaml`
 

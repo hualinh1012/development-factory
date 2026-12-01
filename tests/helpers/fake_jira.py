@@ -8,7 +8,7 @@ State lives in DATA_DIR and is re-read on every request, so a test can change it
   transitions.json  list of {"id", "name", "to", "category"}, offered on every issue whose status is
                     not already `to` (default none)
   intake.json       {"<raw JQL clause>": [keys]}: how a parenthesised clause of the search filters
-Search understands only `project = X`, `statusCategory = Done` / `!= Done`, `labels = "x"`,
+Search is the enhanced `POST /rest/api/2/search/jql` (paged by nextPageToken, isLast) and understands only `project = X`, `statusCategory = Done` / `!= Done`, `labels = "x"`,
 `text ~ "..."`, a `(<raw clause>)` looked up in intake.json, joined by AND, and `ORDER BY`.
 Every request is appended to DATA_DIR/requests.log as `METHOD PATH BODY`. Requests without basic auth
 get 401. DATA_DIR/started is written once the port is bound. The server exits after 300 s idle.
@@ -140,13 +140,15 @@ class H(BaseHTTPRequestHandler):
         def find(key):
             return next(i for i in issues if i["key"] == key)
 
-        if method == "POST" and p == "/rest/api/2/search":
+        if method == "POST" and p == "/rest/api/2/search/jql":
             hits = [i for i in issues if matcher(body["jql"])(i)]
-            at, mx = int(body.get("startAt", 0)), int(body.get("maxResults", 50))
-            page = hits[at:at + mx]
-            return self._send(200, {"startAt": at, "maxResults": mx, "total": len(hits),
-                                    "issues": [{"key": i["key"], "fields": fields(i, body.get("fields"))}
-                                               for i in page]})
+            at, mx = int(body.get("nextPageToken") or 0), int(body.get("maxResults", 50))
+            page, last = hits[at:at + mx], at + mx >= len(hits)
+            out = {"issues": [{"key": i["key"], "fields": fields(i, body.get("fields"))} for i in page],
+                   "isLast": last}
+            if not last:
+                out["nextPageToken"] = str(at + mx)
+            return self._send(200, out)
         if method == "POST" and p == "/rest/api/2/issue":
             f = body["fields"]
             proj = f["project"]["key"]
