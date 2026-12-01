@@ -1,6 +1,7 @@
 """The worker's credentials in local mode. Which account the factory acts as (D §3). With FACTORY_GH_TOKEN set, the worker, the supervisor, the
 tracker adapter and the agents they start use that token (a bot account's or an App installation's)
-instead of the person's own `gh` login."""
+instead of the person's own `gh` login. FACTORY_GITLAB_TOKEN becomes GITLAB_TOKEN (for `glab`) the same way.
+A Jira tracker reads FACTORY_JIRA_EMAIL and FACTORY_JIRA_API_TOKEN itself; agents never get them."""
 import os
 import subprocess
 import sys
@@ -10,6 +11,9 @@ def apply():
     token = os.environ.pop("FACTORY_GH_TOKEN", None)
     if token:
         os.environ["GH_TOKEN"] = token
+    token = os.environ.pop("FACTORY_GITLAB_TOKEN", None)
+    if token:
+        os.environ["GITLAB_TOKEN"] = token
     cmd = os.environ.pop("FACTORY_SIGNING_KEY_CMD", None)
     if cmd and not os.environ.get("FACTORY_SIGNING_KEY"):
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)

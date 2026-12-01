@@ -18,7 +18,7 @@ from .trackers import load as load_tracker
 from .trackers.base import now_iso
 
 # Environment the agent must never inherit (D §3, D16).
-SCRUB = ("FACTORY_SIGNING_KEY", "FACTORY_SIGNING_KEY_OLD", "FACTORY_SIGNING_KEY_CMD", "FACTORY_GH_TOKEN", "FACTORY_DASHBOARD_TOKEN", "GH_APP_PRIVATE_KEY", "FACTORY_APP_PRIVATE_KEY")
+SCRUB = ("FACTORY_SIGNING_KEY", "FACTORY_SIGNING_KEY_OLD", "FACTORY_SIGNING_KEY_CMD", "FACTORY_GH_TOKEN", "FACTORY_JIRA_EMAIL", "FACTORY_JIRA_API_TOKEN", "FACTORY_GITLAB_TOKEN", "FACTORY_DASHBOARD_TOKEN", "GH_APP_PRIVATE_KEY", "FACTORY_APP_PRIVATE_KEY")
 TRANSIENT = {"intake", "triaging", "designing", "implementing", "reviewing", "fixing", "merging", "harvesting",
              "testing", "deploying", "verifying"}
 
