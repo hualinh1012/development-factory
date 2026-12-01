@@ -336,7 +336,30 @@ class Worker:
             raise
         with open(os.path.join(rd, "claim.json"), "w") as f:
             json.dump(info, f, indent=1)
+        self._snapshots(ticket, res)
         return info
+
+    def _snapshots(self, ticket, res):
+        """What an agent reads instead of the tracker: the ticket with its comments, and for the steps that
+        look for duplicates (L2, L7) the open tickets. A listing that fails writes [] and the run goes on."""
+        try:
+            t = self.tracker.get(ticket["id"])
+        except Exception:
+            t = ticket
+        with open(os.path.join(res, "ticket.json"), "w") as f:
+            json.dump(t, f, indent=1)
+        if self.step not in ("L2", "L7"):
+            return
+        try:
+            seen, rows = set(), []
+            for x in self.tracker.list_all() + self.tracker.list("none"):
+                if x["id"] not in seen:
+                    seen.add(x["id"])
+                    rows.append({"id": x["id"], "title": x.get("title", ""), "labels": x.get("labels", [])})
+        except Exception:
+            rows = []
+        with open(os.path.join(res, "open-tickets.json"), "w") as f:
+            json.dump(rows, f, indent=1)
 
     def _checkout(self, ticket, info, rd):
         """The run's own worktree: the PR's head for L5 and L6, the base branch for the rest. Steps that

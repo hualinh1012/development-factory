@@ -179,3 +179,27 @@ test_not_a_git_repo_fails() {
   mkdir -p "$WS/repos/plain"
   assert_exit 1 "$FR" --agent claude hold/plain
 }
+
+# The GitHub product's allowlist per agent step is what it was before the split into
+# commands, tracker_commands and host_commands (compared as sets, not by order).
+test_run_allowlist_github_unchanged() {
+  _setup
+  local s want got
+  for s in L2 L3 L4 L5 L6 L7; do
+    want="$(grep "^$s: " "$FACTORY_ROOT/tests/helpers/golden/allowlist-github.txt" | sed "s/^$s: //" | tr ';' '\n' | sed 's/^ *//' | grep . | sort)"
+    got="$(FACTORY_WORK_DIR="$T/work" "$FR" --context-only --step "$s" --ticket 7 --run "r-$s" hold/api \
+      | sed -n 's/^- Allowed commands: //p' | tr ';' '\n' | sed 's/^ *//' | grep . | sort)"
+    assert_eq "$want" "$got"
+  done
+}
+
+test_run_allowlist_jira_gitlab() {
+  _setup
+  yq -i '.contract_version = 2 | .tracker = {"type": "jira", "site": "http://x", "project": "EX"} | .repos[0].url = "https://gitlab.com/g/p.git"' "$WS/.factory/repos.yaml"
+  local c; c="$(FACTORY_WORK_DIR="$T/work" "$FR" --context-only --step L5 --ticket EX-7 --run r-1 hold/api)"
+  local line; line="$(echo "$c" | grep '^- Allowed commands:')"
+  assert_contains "$line" "glab mr diff"
+  assert_not_contains "$line" "gh "
+  assert_contains "$c" "- Tracker: jira"
+  assert_contains "$c" "- Git host: gitlab"
+}

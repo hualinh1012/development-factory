@@ -100,7 +100,8 @@ steps:
     max_attempts: 2
     max_parallel: 2
     token: {issues: write}
-    commands: ["gh issue view", "gh issue list", "gh search issues", "git log", "git show"]
+    commands: ["git log", "git show"]
+    tracker_commands: {github: ["gh issue view", "gh issue list", "gh search issues"], local: [], jira: []}
   L3:
     name: Pickup + technical design
     input: [ready-for-agent]
@@ -116,7 +117,8 @@ steps:
     max_attempts: 2
     max_parallel: 2
     token: {issues: write, contents: read}
-    commands: ["gh issue view", "gh issue list", "git log", "git show", "git diff", "git grep"]
+    commands: ["git log", "git show", "git diff", "git grep"]
+    tracker_commands: {github: ["gh issue view", "gh issue list"], local: [], jira: []}
   L4:
     name: Implement
     input: [planned]
@@ -133,7 +135,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git status", "git diff", "git log", "git add", "git commit", "git switch -c", "git push -u origin", "gh pr create", "gh pr view", "gh issue view"]
+    commands: ["git status", "git diff", "git log", "git add", "git commit", "git switch -c", "git push -u origin"]
+    tracker_commands: {github: ["gh issue view"], local: [], jira: []}
+    host_commands: {github: ["gh pr create", "gh pr view"], gitlab: ["glab mr create --draft", "glab mr view"]}
   L5:
     name: PR + review
     input: [in-review]
@@ -150,7 +154,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: read, pull_requests: write}
-    commands: ["git diff", "git log", "git fetch", "gh pr view", "gh pr diff", "gh pr checks", "gh pr review --comment", "gh pr comment", "gh issue view"]
+    commands: ["git diff", "git log", "git fetch"]
+    tracker_commands: {github: ["gh issue view"], local: [], jira: []}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr review --comment", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L6:
     name: Fix comments
     input: [changes-requested]
@@ -167,7 +173,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git commit", "git push", "gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh issue view"]
+    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git commit", "git push"]
+    tracker_commands: {github: ["gh issue view"], local: [], jira: []}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L8:
     name: Merge
     input: [approved]
@@ -200,7 +208,9 @@ steps:
     max_attempts: 2
     max_parallel: 2
     token: {issues: write, contents: read, pull_requests: read}
-    commands: ["gh pr view", "gh pr diff", "gh issue view", "gh issue list", "git log", "git show"]
+    commands: ["git log", "git show"]
+    tracker_commands: {github: ["gh issue view", "gh issue list"], local: [], jira: []}
+    host_commands: {github: ["gh pr view", "gh pr diff"], gitlab: ["glab mr view", "glab mr diff"]}
   L9:
     name: Automated tests
     input: [ready-to-test]

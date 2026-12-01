@@ -639,3 +639,28 @@ test_r4_unreadable_threads_fail_closed() {
   assert_eq awaiting-merge "$(_status "$id")"
   assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "review threads could not be read"
 }
+
+# what the agent sees in its result folder: the ticket and, for L2, the open tickets
+test_ticket_snapshot_written() {
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+mkdir -p "$T/snap"; cp "\$FACTORY_RESULT_DIR"/*.json "$T/snap/" 2>/dev/null
+[[ -n "\${FAKE_RESULT:-}" ]] && printf '%s' "\$FAKE_RESULT" > "\$FACTORY_RESULT_DIR/result.json"
+exit 0
+SH
+  local id other; id="$(_new "CSV export" "Please add CSV export")"; other="$(_new "Dark mode")"
+  printf 'a note for the agent
+' > "$T/c.md"; "${A[@]}" comment "$id" --body-file "$T/c.md" >/dev/null
+  "$STEP" L1 sample >/dev/null
+  FAKE_RESULT='{"label":"ready-for-agent","summary":"Ready.","repo":"api","size":"S"}' _step L2 sample >/dev/null
+  assert_eq "$id" "$(jq -r .id "$T/snap/ticket.json")"
+  assert_contains "$(jq -r '[.comments[].body] | join("|")' "$T/snap/ticket.json")" "a note for the agent"
+  [[ -f "$T/snap/open-tickets.json" ]] || _fail "no open-tickets.json for L2"
+  assert_contains "$(jq -r '.[].id' "$T/snap/open-tickets.json")" "$id"
+  assert_eq "id,labels,title" "$(jq -r '.[0] | keys | join(",")' "$T/snap/open-tickets.json")"
+  rm -rf "$T/snap"
+  FAKE_RESULT='{"label":"planned","summary":"Design.","design":{"complexity":"high","open_points":1}}' _step L3 sample >/dev/null
+  assert_eq "$id" "$(jq -r .id "$T/snap/ticket.json")"
+  [[ ! -f "$T/snap/open-tickets.json" ]] || _fail "open-tickets.json written for L3"
+}
