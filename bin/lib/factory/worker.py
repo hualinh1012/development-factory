@@ -762,7 +762,8 @@ class Worker:
         if hits:
             why.append(f"touches protected paths ({', '.join(hits[:3])})")
         for rv in info["reviews"]:
-            if rv["state"] == "CHANGES_REQUESTED" and (not v_at or (rv["at"] or "") > v_at):
+            if rv["state"] == "CHANGES_REQUESTED" and (not v_at or not rv["at"] or rv["at"] > v_at):
+                # a review with no time (GitLab's) may be newer than the verdict: it blocks (fail closed)
                 why.append(f"{rv['author']} requested changes")
         # BR-8: no human comment unresolved. Review threads have a resolved state; PR comments
         # don't, so a person's comment after the verdict counts as open until L5 reviews again.
