@@ -441,6 +441,10 @@ class Checker:
         top = words[:2]
         if top[:1] == ["label"]:
             deny("agents may not manage labels; the step worker sets them from result.json")
+        if top[:1] == ["project"]:
+            deny("gh project is not allowed in factory runs; the step worker mirrors the board status")
+        if "api" in words and any(re.search(r"\bmutation\b", a) and re.search(r"ProjectV2", a) for a in args):
+            deny("changing a Projects board through the API is not allowed in factory runs")
         if top[:1] in (["issue"], ["pr"]) and len(top) > 1:
             if top[1] in ("close", "reopen", "delete", "transfer", "lock", "pin"):
                 deny(f"gh {top[0]} {top[1]} is not allowed in factory runs; the step worker changes ticket state")
