@@ -279,6 +279,27 @@ test_l8_human_hands_over_only_a_ready_pr() {
   "$STEP" L8 sample >/dev/null; assert_eq needs-human "$(_status "$id")"
 }
 
+test_l4_person_ready_keeps_draft() {
+  _setup; _fake_gh
+  yq -i '.repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
+  local id; id="$(_new t)"; _set "$id" planned
+  _ticket_json "$id" '.comments += [{"id":"90","body":"<!-- factory:report {\"label_after\":\"ready-for-agent\",\"repo\":\"api\",\"run\":\"r-0\",\"step\":\"L2\"} -->","author":"f","created_at":"2026-01-01T00:00:00Z"}]'
+  _pr_json ""   # isDraft: true
+  FAKE_RESULT='{"label":"in-review","summary":"PR.","links":{"pr":"https://github.com/o/r/pull/1"}}' _step L4 sample >/dev/null
+  assert_eq in-review "$(_status "$id")"
+  assert_not_contains "$(cat "$T/gh.log")" "pr ready"
+}
+
+test_human_l8_person_ready_hands_over_draft() {
+  _setup; _fake_gh
+  yq -i '.repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_unsigned_verdict)"   # isDraft: true
+  "$STEP" L8 sample >/dev/null
+  assert_eq awaiting-merge "$(_status "$id")"
+  assert_not_contains "$(cat "$T/gh.log")" "pr ready"
+}
+
 test_supervisor_sends_back_stale_waiting_prs() {
   _setup; _fake_gh
   local id; id="$(_l8_ticket)"; _set "$id" awaiting-merge

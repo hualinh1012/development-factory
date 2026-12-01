@@ -109,6 +109,11 @@ class Worker:
                     return 0
         return 0
 
+    def factory_readies(self, ticket):
+        """True unless the ticket's repo says a person un-drafts its PRs (repos.yaml `pr.ready: person`)."""
+        repo = self.repo_of(ticket)
+        return not repo or self.ws.repo_pr_ready(repo) == "factory"
+
     def repo_of(self, ticket):
         for r in reversed(self.reports(ticket)):
             if r.get("repo") and self.ws.repo(r["repo"]):
@@ -467,7 +472,8 @@ class Worker:
             raise StepError("blocked needs blocked_by (ticket ids)")
         if self.step == "L4" and lab == "in-review" and not (r.get("links") or {}).get("pr"):
             raise StepError("in-review needs links.pr")
-        if self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://"):
+        if (self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://")
+                and self.factory_readies(ticket)):
             try:  # factory PRs are never drafts: a person must be able to merge an approved one as it is
                 if githost.for_url(r["links"]["pr"]).pr_info(r["links"]["pr"])["draft"]:
                     githost.for_url(r["links"]["pr"]).mark_ready(r["links"]["pr"])
@@ -694,7 +700,7 @@ class Worker:
         if r:
             return r
         for u, info in open_:
-            if info["draft"]:
+            if info["draft"] and self.factory_readies(ticket):
                 githost.for_url(u).mark_ready(u)
         if any(i["checks"] and not githost.checks_green(i) for _, i in open_):
             wait["summary"] += " Checks are still running."
