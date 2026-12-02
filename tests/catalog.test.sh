@@ -158,3 +158,17 @@ test_outside_factory_changes() {
   assert_not_contains "$out" ".factory"
   assert_exit 1 outside_factory_changes "$t"
 }
+
+# A single-repo product has no repos/ folder; zsh must not stop on the unmatched repos/* glob.
+test_outside_factory_changes_without_repos_folder_in_bash_and_zsh() {
+  local t; t="$(mktmp)"
+  git -C "$t" init -q && echo a > "$t/README.md"
+  git -C "$t" add . && git -C "$t" -c user.name=t -c user.email=t@t commit -qm init
+  echo b >> "$t/README.md"
+  local sh out
+  for sh in bash zsh; do
+    command -v "$sh" >/dev/null || continue
+    out="$(cd "$FACTORY_ROOT" && "$sh" -c "source bin/lib/contract.sh; outside_factory_changes '$t'" 2>&1 || true)"
+    assert_eq "workspace:  M README.md" "$out" "$sh: expected only the README change, got [$out]"
+  done
+}

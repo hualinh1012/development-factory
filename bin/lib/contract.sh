@@ -118,8 +118,12 @@ map_gaps() {
 # in the workspace and in each repos/<name> checkout; exit 1 when there is any. product-onboard runs it:
 # the factory writes about itself only in .factory/ (contract: "What the factory writes in a product").
 outside_factory_changes() {
-  local ws="$1" d label line found=0
-  for d in "$ws" "$ws"/repos/*; do
+  local ws="$1" d label line found=0 dirs
+  # find, not a repos/* glob: zsh stops on an unmatched glob, and a single-repo product has no repos/.
+  dirs=("$ws")
+  [[ -d "$ws/repos" ]] && while IFS= read -r d; do dirs+=("$d"); done \
+    < <(find "$ws/repos" -mindepth 1 -maxdepth 1 -type d | sort)
+  for d in "${dirs[@]}"; do
     git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || continue
     [[ "$d" == "$ws" ]] && label="workspace" || label="repos/${d##*/}"
     while IFS= read -r line; do
