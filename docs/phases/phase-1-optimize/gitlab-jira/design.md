@@ -27,12 +27,12 @@ The factory serves many products, so tracker and git host become **two independe
 ## Anti-goals (a failure even if it works)
 
 - **Any change in how GitHub products behave.** `personal-storage` must run exactly as before. The GitHub backend is moved, not rewritten; `tests/pipeline.test.sh`, `tests/guards.test.sh` and the other suites pass with no edits to their GitHub expectations.
-- Reading any tracker's own status field, workflow, boards or custom fields as factory state ([BR-15](../../architecture/B-business-architecture.md#5-business-rules)). Labels stay the state machine. A tracker status is only *written*, as a one-way mirror the product opts into (see "Product workflow settings"), and never read back to decide anything.
+- Reading any tracker's own status field, workflow, boards or custom fields as factory state ([BR-15](../../../architecture/B-business-architecture.md#5-business-rules)). Labels stay the state machine. A tracker status is only *written*, as a one-way mirror the product opts into (see "Product workflow settings"), and never read back to decide anything.
 - Agents holding Jira or GitLab write credentials beyond what GitHub runs hold today, or any route around the guards (merge, label, close).
 
 ## Constraints
 
-- Hard rules in [AGENTS.md](../../../AGENTS.md) hold on every host: no agent merges, no push to `branch`/`release_branch`/default, no force-push, no `--no-verify`, only the step worker changes labels and closes tickets.
+- Hard rules in [AGENTS.md](../../../../AGENTS.md) hold on every host: no agent merges, no push to `branch`/`release_branch`/default, no force-push, no `--no-verify`, only the step worker changes labels and closes tickets.
 - Factory markers are `<!-- factory:… -->` strings, HMAC-signed by the worker (`bin/lib/factory/markers.py`). They must round-trip byte for byte through comments on both new systems.
 - Python stdlib only in `bin/lib/factory` (no new pip dependencies). CLIs: `gh` (exists), `glab` (new); Jira through REST from Python, no CLI.
 - Credentials come from the environment, never from files in a workspace: `GITLAB_TOKEN` (read by `glab`), `JIRA_EMAIL` + `JIRA_API_TOKEN`.
@@ -97,9 +97,9 @@ Shared rules for all three:
 - **The status mirror** is one-way and best effort. The worker sets the tracker status after the label swap, so labels stay the truth if it fails. A missing transition or board option is logged in the run report and changes nothing else. The factory never reads the tracker status back to decide anything. A GitHub mirror needs the `project` scope on the worker's token (`FACTORY_GH_TOKEN`) and an issue already added to the board; the worker adds it if it isn't there.
 - **Close.** With close turned off, `close` sets the `done`/`wontfix` label and leaves the ticket open. The tracker reports `closes = False`, and the supervisor's "reopened" rule in `closed_by_people` (an open ticket labelled `done`/`wontfix` goes back to `triage`) then runs only when `closes` is True. A Jira ticket counts as closed when its status category is Done.
 
-[BR-15](../../architecture/B-business-architecture.md#5-business-rules) changes to: labels are the factory's state; a product may opt in to the factory *writing* its tracker's own status (a Jira workflow status, a GitHub Projects field) as a mirror, which the factory never reads. The `github.py` docstring ("never Projects") changes to match.
+[BR-15](../../../architecture/B-business-architecture.md#5-business-rules) changes to: labels are the factory's state; a product may opt in to the factory *writing* its tracker's own status (a Jira workflow status, a GitHub Projects field) as a mirror, which the factory never reads. The `github.py` docstring ("never Projects") changes to match.
 
-`host` is per repo, because a product could in principle mix hosts; inference from the URL means existing `repos.yaml` files need no change. A URL on any other domain without `host:` is a config error. `config.py` validation and [the contract](../../../contract/workspace-contract.md) are updated; `bin/lib/contract.sh` `validate_workspace` checks the new fields.
+`host` is per repo, because a product could in principle mix hosts; inference from the URL means existing `repos.yaml` files need no change. A URL on any other domain without `host:` is a config error. `config.py` validation and [the contract](../../../../contract/workspace-contract.md) are updated; `bin/lib/contract.sh` `validate_workspace` checks the new fields.
 
 ### Git host interface
 
