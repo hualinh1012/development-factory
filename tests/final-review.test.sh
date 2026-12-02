@@ -68,7 +68,7 @@ test_close_off_done_blocker_unblocks_dependant() {
 
 test_jira_mirror_refuses_done_category_for_live_status() {
   source "$FACTORY_ROOT/tests/jira.test.sh"; _jira; _transitions
-  sed -i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Done |/' "$D/.factory/labels.md"
+  sed_i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Done |/' "$D/.factory/labels.md"
   local err; err="$("${J[@]}" set-status EX-1 in-review 2>&1 >/dev/null)"
   assert_contains "$err" "Done category"
   assert_not_contains "$(cat "$JD/requests.log")" "POST /rest/api/2/issue/EX-1/transitions"
@@ -77,7 +77,7 @@ test_jira_mirror_refuses_done_category_for_live_status() {
 
 test_jira_mirror_allows_done_category_for_done() {
   source "$FACTORY_ROOT/tests/jira.test.sh"; _jira; _transitions
-  sed -i 's/^| `done` | `done` | *|/| `done` | `done` | Done |/' "$D/.factory/labels.md"
+  sed_i 's/^| `done` | `done` | *|/| `done` | `done` | Done |/' "$D/.factory/labels.md"
   "${J[@]}" set-status EX-1 done >/dev/null
   assert_contains "$(grep 'POST /rest/api/2/issue/EX-1/transitions' "$JD/requests.log")" '"id": "41"'
 }

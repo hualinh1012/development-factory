@@ -44,10 +44,15 @@ print(ts)")"
 }
 
 test_host_inferred() {
-  assert_eq "github" "$(_py "print(config.host_of_repo({'name':'r','url':'https://github.com/o/r.git'}))")"
-  assert_eq "gitlab" "$(_py "print(config.host_of_repo({'name':'r','url':'https://gitlab.com/a/b/c.git'}))")"
-  assert_eq "gitlab" "$(_py "print(config.host_of_repo({'name':'r','url':'https://git.example.com/x.git','host':'gitlab'}))")"
-  local out; out="$(_py "config.host_of_repo({'name':'r','url':'https://git.example.com/x.git'})" 2>&1 || true)"
+  # Code is built outside $(...): bash 3.2 brace-expands {a,b} in "..." nested in $(...).
+  local gh="print(config.host_of_repo({'name':'r','url':'https://github.com/o/r.git'}))"
+  local gl="print(config.host_of_repo({'name':'r','url':'https://gitlab.com/a/b/c.git'}))"
+  local set="print(config.host_of_repo({'name':'r','url':'https://git.example.com/x.git','host':'gitlab'}))"
+  local unset="config.host_of_repo({'name':'r','url':'https://git.example.com/x.git'})"
+  assert_eq "github" "$(_py "$gh")"
+  assert_eq "gitlab" "$(_py "$gl")"
+  assert_eq "gitlab" "$(_py "$set")"
+  local out; out="$(_py "$unset" 2>&1 || true)"
   assert_contains "$out" "repo r: set host: (github | gitlab) for git.example.com"
 }
 
@@ -78,9 +83,9 @@ test_validate_rejects_local_board_and_status_column() {
   yq -i '.tracker.board = {"project":"o/1"}' "$D/.factory/repos.yaml"
   assert_contains "$(validate_workspace "$D" || true)" "local tracker supports no board"
   yq -i 'del(.tracker.board)' "$D/.factory/repos.yaml"
-  sed -i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
+  sed_i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
   assert_contains "$(validate_workspace "$D" || true)" "local tracker supports no tracker status column"
-  sed -i 's/| Tracker status |/| Notes |/' "$D/.factory/labels.md"
+  sed_i 's/| Tracker status |/| Notes |/' "$D/.factory/labels.md"
   assert_eq "" "$(validate_workspace "$D" || true)"
 }
 
@@ -117,7 +122,7 @@ $1"
 }
 
 _board() {  # labels doc maps designing -> In Progress; board o/3, field Status with options
-  sed -i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
+  sed_i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$D/.factory/labels.md"
   yq -i '.tracker.board = {"project": "o/3", "field": "Status"}' "$D/.factory/repos.yaml"
   echo '{"fields": [{"id": "F_title", "name": "Title"}, {"id": "F_st", "name": "Status", "options": [{"id": "O_todo", "name": "Todo"}, {"id": "O_prog", "name": "In Progress"}]}]}' > "$T/gh/fields.json"
 }
@@ -157,7 +162,7 @@ test_github_mirror_sets_project_field() {
 
 test_github_mirror_missing_option_logged() {
   _gh; _board
-  sed -i 's/| In Progress |/| Doing |/' "$D/.factory/labels.md"
+  sed_i 's/| In Progress |/| Doing |/' "$D/.factory/labels.md"
   local out; out="$(_gh_py "
 tr.set_status('1', 'designing')
 print(tr._get('1')['labels'], tr.mirror_log)")"
@@ -165,7 +170,7 @@ print(tr._get('1')['labels'], tr.mirror_log)")"
   assert_contains "$out" "Doing"
   assert_not_contains "$(cat "$T/gh.log")" "item-edit"
   # a failing gh is logged too, and the adapter still exits 0
-  sed -i 's/| Doing |/| In Progress |/' "$D/.factory/labels.md"
+  sed_i 's/| Doing |/| In Progress |/' "$D/.factory/labels.md"
   touch "$T/gh/fail_item-edit"
   "${G[@]}" set-status 1 triage >/dev/null
   assert_exit 0 "${G[@]}" set-status 1 designing
@@ -208,7 +213,7 @@ print(base._num('EX-123'), base._num('42'), base._num('x'), base.Tracker(None).r
 test_worker_reports_mirror_failures() {
   _gh; _board
   rm "$T/gh/fields.json"     # no Status field: every mirror fails
-  sed -i 's/^| `intake` | `intake` | *|/| `intake` | `intake` | Todo |/' "$D/.factory/labels.md"
+  sed_i 's/^| `intake` | `intake` | *|/| `intake` | `intake` | Todo |/' "$D/.factory/labels.md"
   "$FACTORY_ROOT/bin/factory-step" L1 p >/dev/null
   assert_eq triage "$("${G[@]}" get 1 | jq -r .status)"
   assert_contains "$("${G[@]}" get 1 | jq -r '.comments[-1].body')" "Tracker status not mirrored"
@@ -216,7 +221,7 @@ test_worker_reports_mirror_failures() {
 
 test_adapter_prints_mirror_failures() {
   _gh; _board
-  sed -i 's/| In Progress |/| Doing |/' "$D/.factory/labels.md"
+  sed_i 's/| In Progress |/| Doing |/' "$D/.factory/labels.md"
   local err; err="$("${G[@]}" set-status 1 designing 2>&1 >/dev/null)"
   assert_contains "$err" "tracker: Tracker status not mirrored for #1"
   assert_contains "$err" "has no option 'Doing'"
