@@ -123,7 +123,7 @@ test_jira_intake_anded() {
 
 test_jira_mirror_transition() {
   _jira; _transitions
-  sed -i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$D/.factory/labels.md"
+  sed_i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$D/.factory/labels.md"
   "${J[@]}" set-status EX-1 in-review >/dev/null
   assert_contains "$(grep 'POST /rest/api/2/issue/EX-1/transitions' "$JD/requests.log")" '"id": "31"'
   assert_eq "in-review Validation" "$(jq -r '.[0].labels[0] + " " + .[0].status' "$JD/issues.json")"
@@ -134,7 +134,7 @@ test_jira_mirror_transition() {
 
 test_jira_mirror_missing_transition() {
   _jira
-  sed -i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$D/.factory/labels.md"
+  sed_i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$D/.factory/labels.md"
   local err; err="$("${J[@]}" set-status EX-1 in-review 2>&1 >/dev/null)"
   assert_exit 0 "${J[@]}" set-status EX-1 in-review
   assert_contains "$err" "EX-1"
@@ -230,11 +230,11 @@ test_jira_missing_creds() {
 
 test_jira_labels_with_space_refused() {
   _jira
-  sed -i 's/^| `blocked` | `blocked` |/| `blocked` | `is blocked` |/' "$D/.factory/labels.md"
+  sed_i 's/^| `blocked` | `blocked` |/| `blocked` | `is blocked` |/' "$D/.factory/labels.md"
   local err; err="$("${J[@]}" ensure-labels 2>&1 >/dev/null || true)"
   assert_exit 1 "${J[@]}" ensure-labels
   assert_contains "$err" "is blocked"
-  sed -i 's/`is blocked`/`blocked`/' "$D/.factory/labels.md"
+  sed_i 's/`is blocked`/`blocked`/' "$D/.factory/labels.md"
   assert_exit 0 "${J[@]}" ensure-labels
 }
 

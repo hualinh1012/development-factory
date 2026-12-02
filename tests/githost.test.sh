@@ -42,7 +42,7 @@ SH
 }
 
 # --- GitLab, through tests/helpers/fake_glab.sh ---
-source "$FACTORY_ROOT/tests/helpers/fake_glab.sh"
+source "${FACTORY_ROOT:-$(dirname "${BASH_SOURCE[0]}")/..}/tests/helpers/fake_glab.sh"
 
 _gl_setup() {  # sets $T, puts the fake glab in $T/bin, writes a base fixture MR
   T="$(mktmp)"; fake_glab "$T/bin"
@@ -73,13 +73,13 @@ test_gitlab_checks() {
   assert_eq "True" "$(_gl 'print(h.checks_green(h.pr_info(U)))')"
   echo '[{"name":"a","status":"failed"},{"name":"b","status":"canceled"}]' > "$T/glab/jobs.json"
   assert_eq "['a', 'b']" "$(_gl 'print(h.checks_red(h.pr_info(U)))')"
-  sed -i 's/"head_pipeline":{"id":9}/"head_pipeline":null/' "$T/glab/mr_view.json"
+  sed_i 's/"head_pipeline":{"id":9}/"head_pipeline":null/' "$T/glab/mr_view.json"
   assert_eq "[] False" "$(_gl 'i = h.pr_info(U); print(i["checks"], h.checks_green(i))')"
 }
 
 test_gitlab_conflict() {
   _gl_setup
-  sed -i 's/"detailed_merge_status":"mergeable"/"detailed_merge_status":"conflict"/' "$T/glab/mr_view.json"
+  sed_i 's/"detailed_merge_status":"mergeable"/"detailed_merge_status":"conflict"/' "$T/glab/mr_view.json"
   assert_eq "CONFLICTING" "$(_gl 'print(h.pr_info(U)["mergeable"])')"
 }
 
@@ -164,15 +164,18 @@ test_find_prs_comment_gitlab_url() {
   _gl_setup
   printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
   local body='see https://gitlab.com/a/b/c/proj/-/merge_requests/7. and https://gitlab.com/other/x/-/merge_requests/9'
-  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" \
-    "$(_fp jira "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+  # Ticket JSON is built outside $(...): bash 3.2 brace-expands {a,b} in "..." nested in $(...).
+  local t="{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}"
+  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" "$(_fp jira "$t")"
 }
 
 test_find_prs_comment_urls_are_cut_at_the_number() {
   _gl_setup
   printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
   local body='https://github.com/o/r/pull/12/files and https://github.com/o/r/pull/12#issuecomment-1'
-  assert_eq "https://github.com/o/r/pull/12" "$(_fp local "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+  local t="{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}"
+  assert_eq "https://github.com/o/r/pull/12" "$(_fp local "$t")"
   body='https://gitlab.com/a/b/c/proj/-/merge_requests/7/diffs and https://gitlab.com/a/b/c/proj/-/merge_requests/7#note_123'
-  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" "$(_fp jira "{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}")"
+  t="{\"id\":\"12\",\"comments\":[{\"body\":\"$body\"}]}"
+  assert_eq "https://gitlab.com/a/b/c/proj/-/merge_requests/7" "$(_fp jira "$t")"
 }

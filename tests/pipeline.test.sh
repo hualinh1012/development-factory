@@ -734,10 +734,11 @@ _e2e_front() {  # _e2e_front <pr url>: L1 → L2 → L3 → L4 → L5 approves $
     _step L2 sample | jq -r .label)"
   assert_eq planned "$(FAKE_RESULT='{"label":"planned","summary":"Design.","design":{"complexity":"low"}}' \
     _step L3 sample | jq -r .label)"
-  assert_eq in-review "$(FAKE_RESULT="{\"label\":\"in-review\",\"summary\":\"PR.\",\"links\":{\"pr\":\"$1\"}}" \
-    _step L4 sample | jq -r .label)"
-  assert_eq approved "$(FAKE_RESULT="{\"label\":\"approved\",\"summary\":\"ok\",\"verdict\":{\"value\":\"approve\",\"sha\":\"$HEAD_SHA\",\"merge_risk\":\"two-way\"}}" \
-    _step L5 sample | jq -r .label)"
+  # Results are built outside $(...): bash 3.2 brace-expands {a,b} in "..." nested in $(...).
+  local l4="{\"label\":\"in-review\",\"summary\":\"PR.\",\"links\":{\"pr\":\"$1\"}}"
+  local l5="{\"label\":\"approved\",\"summary\":\"ok\",\"verdict\":{\"value\":\"approve\",\"sha\":\"$HEAD_SHA\",\"merge_risk\":\"two-way\"}}"
+  assert_eq in-review "$(FAKE_RESULT="$l4" _step L4 sample | jq -r .label)"
+  assert_eq approved "$(FAKE_RESULT="$l5" _step L5 sample | jq -r .label)"
   assert_eq awaiting-merge "$("$STEP" L8 sample | jq -r .label)"
 }
 
@@ -754,8 +755,8 @@ _e2e_back() {  # _e2e_back <id>: the supervisor sees the merge; L7 → L9 → L1
 test_e2e_jira_gitlab() {
   _e2e https://gitlab.com/g/api.git; _e2e_jira; fake_glab "$T/bin"
   yq -i '.tracker.close = {} | .repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
-  sed -i -e 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' \
-    -e 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$WS/.factory/labels.md"
+  sed_i 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' "$WS/.factory/labels.md"
+  sed_i 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$WS/.factory/labels.md"
   _e2e_mr '.'
   _e2e_front https://gitlab.com/g/api/-/merge_requests/1
   assert_contains "$(cat "$T/glab.log")" "projects/g%2Fapi/merge_requests/1/notes"   # the verdict
@@ -763,7 +764,7 @@ test_e2e_jira_gitlab() {
   _e2e_mr ".state = \"merged\" | .merge_commit_sha = \"$m\""
   _e2e_back EX-1
   assert_eq "21 31" "$(grep 'POST /rest/api/2/issue/EX-1/transitions' "$JD/requests.log" \
-    | grep -o '"id": "[0-9]*"' | grep -o '[0-9][0-9]*' | paste -sd' ')"
+    | grep -o '"id": "[0-9]*"' | grep -o '[0-9][0-9]*' | paste -sd' ' -)"
   assert_not_contains "$(cat "$T/glab.log")" "--ready"     # a person un-drafts
   assert_not_contains "$(cat "$T/glab.log")" "mr merge"
   assert_eq "done open" "$("${A[@]}" get EX-1 | jq -r '.status + " " + .state')"
