@@ -99,17 +99,29 @@ def products_dir():
 # ---------------------------------------------------------------- labels doc
 
 DEFAULT_LABELS = {"triage": "needs-triage"}
-_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|")
+_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|(?:\s*([^|]*?)\s*\|)?")
 
 
 def parse_labels_doc(text):
     """Map factory status → label string from the workspace labels doc's table rows
-    (`| \\`status\\` | \\`label\\` |`). Unmapped statuses use the factory default."""
+    (`| \\`status\\` | \\`label\\` |`). Unmapped statuses use the factory default.
+    An optional third column names the tracker's own status the worker mirrors a factory status to;
+    only non-empty cells are returned, as {factory status: tracker status}."""
     found = {}
+    tracker_status = {}
+    mirror = False  # the nearest table header above has a "Tracker status" third column
     for line in text.splitlines():
-        m = _ROW.match(line.strip())
+        line = line.strip()
+        m = _ROW.match(line)
+        if not m:
+            if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line):  # a header, not the |---| rule
+                cells = [c.strip(" `	").lower() for c in line.strip("|").split("|")]
+                mirror = len(cells) >= 3 and cells[2] == "tracker status"
+            continue
         if m:
             found[m.group(1).strip()] = m.group(2).strip()
+            if mirror and m.group(3):
+                tracker_status[m.group(1).strip()] = m.group(3)
     labels = {}
     for st in all_statuses():
         if st == "none":
@@ -117,7 +129,7 @@ def parse_labels_doc(text):
         labels[st] = found.get(st, DEFAULT_LABELS.get(st, st))
     for size in steps_config()["sizes"]:
         labels["size:" + size] = found.get(size, "size:" + size)
-    return labels, found
+    return labels, found, tracker_status
 
 
 # ---------------------------------------------------------------- workspace
@@ -132,7 +144,7 @@ class Workspace:
         self.labels_doc = self._doc(agents.get("labels"), "labels.md")
         self.tracker_doc = self._doc(agents.get("issue_tracker"), "issue-tracker.md")
         text = open(self.labels_doc).read() if os.path.isfile(self.labels_doc) else ""
-        self.labels, self.mapped = parse_labels_doc(text)
+        self.labels, self.mapped, self.tracker_status = parse_labels_doc(text)
         self.status_of_label = {v: k for k, v in self.labels.items() if not k.startswith("size:")}
         self.size_of_label = {v: k[5:] for k, v in self.labels.items() if k.startswith("size:")}
         pol_path = factory_file(self.path, "factory-policy.yaml")
@@ -160,6 +172,18 @@ class Workspace:
     @property
     def tracker_cfg(self):
         return self.repos_yaml.get("tracker") or {}
+
+    @property
+    def workflow(self):
+        """Per-product workflow settings from `tracker:`. None = unset = the factory's default behaviour;
+        `close: {}` means a person closes tickets."""
+        t = self.tracker_cfg
+        return {"intake": t.get("intake"), "close": t.get("close"), "board": t.get("board")}
+
+    def repo_pr_ready(self, name):
+        """Who un-drafts a repo's factory PRs: "factory" (default) or "person"."""
+        r = self.repo(name) or {}
+        return (r.get("pr") or {}).get("ready") or "factory"
 
     @property
     def deploy_cfg(self):
@@ -191,6 +215,21 @@ class Workspace:
         if r:
             globs += _as_list(r.get("protected"))
         return globs
+
+
+_HOSTS = {"github.com": "github", "gitlab.com": "gitlab"}
+
+
+def host_of_repo(repo_cfg):
+    """The git host of a repos.yaml entry: `host:` if set, else inferred from the URL's domain."""
+    if repo_cfg.get("host"):
+        return repo_cfg["host"]
+    url = repo_cfg.get("url") or ""
+    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)", url)
+    domain = m.group(1).lower() if m else ""
+    if domain in _HOSTS:
+        return _HOSTS[domain]
+    raise ConfigError(f"repo {repo_cfg.get('name')}: set host: (github | gitlab) for {domain}")
 
 
 def _as_list(v):

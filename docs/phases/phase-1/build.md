@@ -40,4 +40,5 @@ All of it runs in `bash tests/run.sh` against the local tracker, fake agent CLIs
 | CI-fix attempts per push (BR-6) | Not counted on their own; L5 requests changes on red checks, so they count as review cycles | Count when L6 starts fixing CI without a review |
 | Dashboard login | One shared basic-auth login, not SSO; closed tickets are known only from reports received since start | SSO when more than one team uses it |
 | Dashboard deployment | The image builds; where it runs is each organisation's choice | Add the host's deploy step in the ops repo |
+| Jira tracker and GitLab host against the real services | Built and tested against fakes only ([design](../gitlab-jira/design.md)); the Jira marker round-trip spike and `glab` flags are unchecked on the real services | First product on Jira or GitLab |
 | Products on the `.factory/` layout | Three products are onboarded on the layout before it | [Move each](../../../contract/workspace-contract.md#moving-a-workspace-to-factory) |

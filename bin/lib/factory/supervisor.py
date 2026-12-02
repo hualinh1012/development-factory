@@ -8,6 +8,7 @@
 - gives a ticket a person closed its final status, and sends a reopened one back to triage,
 - enforces the review-loop cap on tickets waiting in `changes-requested`,
 and reports every action on the ticket and to the dashboard."""
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -37,12 +38,20 @@ class Supervisor:
         return worker.Worker(step, self.product, mode=self.mode, run=run or self.run, tracker=self.tracker)
 
     def _act(self, ticket, before, after, summary, links=None):
+        # mirror failures logged before this action belong to another ticket: drain them, so only this
+        # action's own failures join its summary
+        stale = list(getattr(self.tracker, "mirror_log", None) or [])
+        if stale:
+            del self.tracker.mirror_log[:]
+            for line in stale:
+                print(f"supervisor: {line}", file=sys.stderr)
         text, data = report.build("supervisor", self.run, self.mode, "handed-on", before, after, summary, links=links)
         self.tracker.comment(ticket["id"], text)
         if after in ("done", "wontfix") and ticket.get("state", "open") == "open":
             self.tracker.close(ticket["id"], after)
         else:
             self.tracker.set_status(ticket["id"], after)
+        summary = worker.with_mirror_log(self.tracker, summary)   # mirror failures go to the dashboard
         report.notify(self.product, ticket["id"], ticket.get("title", ""), data, summary)
         self.actions.append({"ticket": ticket["id"], "from": before, "to": after, "why": summary})
 
@@ -110,13 +119,13 @@ class Supervisor:
             open_ = []
             for b in blockers:
                 try:
-                    if self.tracker.get(str(b).lstrip("#")).get("state", "open") == "open":
+                    if not self.tracker.finished(self.tracker.get(str(b).lstrip("#"))):
                         open_.append(b)
                 except Exception:  # noqa: BLE001 - an unreadable blocker keeps the ticket blocked
                     open_.append(b)
             if not open_:
                 self._act(full, "blocked", "ready-for-agent",
-                          f"Blockers closed ({', '.join('#' + str(b).lstrip('#') for b in blockers)}).")
+                          f"Blockers closed ({', '.join(self.tracker.ref(str(b).lstrip('#')) for b in blockers)}).")
 
     def answered(self):
         """`needs-info` → `triage` once someone comments after L2's question (B §3)."""
@@ -144,14 +153,15 @@ class Supervisor:
 
     def closed_by_people(self):
         """A ticket a person closed leaves the pipeline: `done` or `wontfix`, by how it was closed. One they
-        reopened goes back to triage."""
+        reopened goes back to triage, unless a person closes the product's tickets (`close: {}`): then an open
+        `done`/`wontfix` ticket is the normal case."""
         for t in self.tracker.list_closed():
             want = "wontfix" if t.get("close_reason") in ("not_planned", "duplicate", "wontfix") else "done"
             present = self.tracker.factory_statuses(t)
             if not present or present in (["done"], ["wontfix"]):
                 continue
             self._act(t, "/".join(present), want, f"A person closed this ticket; it leaves the pipeline as `{want}`.")
-        for t in self.tracker.list_all():
+        for t in self.tracker.list_all() if self.tracker.closes else []:
             if t.get("status") in ("done", "wontfix") and _age_min(t.get("updated_at")) > self.grace:
                 self._act(t, t["status"], "triage", "The ticket was reopened; back to triage.")
 

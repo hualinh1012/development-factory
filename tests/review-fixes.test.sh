@@ -180,7 +180,8 @@ test_i9_protected_string_not_split() {
 test_i10_allowlists() {
   local y="$FACTORY_ROOT/workflows/steps.yaml"
   assert_contains "$(yq '.steps.L6.commands | join(",")' "$y")" "git merge"
-  assert_contains "$(yq '.steps.L4.commands | join(",")' "$y")" "gh pr create"
-  # BR-19: no agent allowlist can change labels or ticket state
-  assert_eq "" "$(yq '[.steps[].commands[] | select(test("issue edit|issue close|label|pr merge"))] | join(",")' "$y")"
+  assert_contains "$(yq '.steps.L4.host_commands.github | join(",")' "$y")" "gh pr create"
+  assert_contains "$(yq '.steps.L4.host_commands.gitlab | join(",")' "$y")" "glab mr create"
+  # BR-19: no agent allowlist (git, tracker or host commands) can change labels or ticket state
+  assert_eq "" "$(yq '[.steps[] | (.commands[]?, .tracker_commands[][]?, .host_commands[][]?) | select(test("issue edit|issue close|issue reopen|issue delete|label|pr merge|pr close|mr merge|mr approve|mr close|mr update|mr delete"))] | join(",")' "$y")"
 }

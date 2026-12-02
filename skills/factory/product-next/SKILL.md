@@ -13,7 +13,7 @@ The current accepted versions of the brief, the target (its gap table) and the r
 
 ## Process
 
-1. **Candidates**: every open gap, every open ticket not yet in the pipeline, and every brief success measure with no work toward it.
+1. **Candidates**: every open gap, every open ticket not yet in the pipeline (on any tracker; a ticket outside the workspace's `tracker.intake` filter never enters it), and every brief success measure with no work toward it.
 2. **Rank** by value to the brief's most important user and measures, then risk reduced, then dependencies (a gap others depend on goes first), then size (small first when value ties). Drop candidates an open ticket already covers.
 3. **Roadmap**: **Now** (what the next tickets are), **Next**, **Later**, each item one line citing its gap with the target version ("target 1.2.0 G4") or its ticket. Show it to the person as one round of numbered questions: agree, reorder, or drop.
 4. **Tickets for Now.** For each agreed item write a ticket in the [ticket template](../../../templates/ticket.md): the problem, acceptance criteria a test can check, the target repo, a size guess, and links to the target version, the gap and the ADRs. Split anything larger than `S` that an agent should do, so triage can pass it. Show the tickets.

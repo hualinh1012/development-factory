@@ -60,6 +60,11 @@ validate_workspace() {
     for field in name url branch; do
       [[ -n "$(yq ".repos[$i].$field // \"\"" "$ry")" ]] || problems+=("invalid: repos[$i] missing $field")
     done
+    local pr_ready host
+    pr_ready="$(yq ".repos[$i].pr.ready // \"\"" "$ry")"
+    [[ -z "$pr_ready" || "$pr_ready" == factory || "$pr_ready" == person ]] || problems+=("invalid: repos[$i].pr.ready '$pr_ready' is not factory|person")
+    host="$(yq ".repos[$i].host // \"\"" "$ry")"
+    [[ -z "$host" || "$host" == github || "$host" == gitlab ]] || problems+=("invalid: repos[$i].host '$host' is not github|gitlab")
     if [[ "$(yq ".repos[$i] | has(\"release_branch\")" "$ry")" == true ]]; then
       local rb; rb="$(yq ".repos[$i].release_branch // \"\"" "$ry")"
       if [[ -z "$rb" ]]; then
@@ -127,13 +132,18 @@ outside_factory_changes() {
 
 # validate_v2 <ws_dir>: print v2-only problems (tracker, deploy, all statuses mapped, policy ownership).
 validate_v2() {
-  local ws="$1" t
-  t="$(yq '.tracker.type // ""' "$(factory_file "$ws" repos.yaml)")"
+  local ws="$1" t rv; rv="$(factory_file "$ws" repos.yaml)"
+  t="$(yq '.tracker.type // ""' "$rv")"
   case "$t" in
     github) [[ -n "$(yq '.tracker.repo // ""' "$(factory_file "$ws" repos.yaml)")" ]] || echo "invalid: tracker.repo is required for a github tracker" ;;
-    local) ;;
-    "") echo "invalid: tracker.type is required (github or local)" ;;
-    *) echo "invalid: tracker.type '$t' is not supported (github, local)" ;;
+    jira)
+      [[ -n "$(yq '.tracker.site // ""' "$rv")" ]] || echo "invalid: tracker.site is required for a jira tracker"
+      [[ -n "$(yq '.tracker.project // ""' "$rv")" ]] || echo "invalid: tracker.project is required for a jira tracker" ;;
+    local)
+      [[ "$(yq '.tracker | has("intake")' "$rv")" == false ]] || echo "invalid: local tracker supports no intake"
+      [[ "$(yq '.tracker | has("board")' "$rv")" == false ]] || echo "invalid: local tracker supports no board" ;;
+    "") echo "invalid: tracker.type is required (github, local or jira)" ;;
+    *) echo "invalid: tracker.type '$t' is not supported (github, local, jira)" ;;
   esac
   local labels="$ws/$(contract_path "$ws" labels)" st bt=$'\x60'
   if [[ ! -f "$FACTORY_STEPS_YAML" ]]; then
@@ -143,6 +153,14 @@ validate_v2() {
       [[ "$st" == none ]] && continue
       grep -qE "^\|[[:space:]]*${bt}${st}${bt}[[:space:]]*\|" "$labels" || echo "invalid: labels doc does not map status $st"
     done < <(yq '.statuses | keys | .[]' "$FACTORY_STEPS_YAML")
+    if [[ "$t" == local ]] && awk '
+      BEGIN { bt = sprintf("%c", 96); row = "^[ \t]*[|][ \t]*" bt "[^" bt "]+" bt "[ \t]*[|][ \t]*" bt "[^" bt "]+" bt "[ \t]*[|]" }
+      $0 ~ /^[ \t]*[|][ \t|:-]*$/ { next }
+      $0 !~ row && /^[ \t]*[|]/ { n = split($0, c, "|"); h = c[4]; gsub(/[ \t`]/, "", h); mirror = (n >= 4 && tolower(h) == "trackerstatus"); next }
+      mirror && $0 ~ (row "[ \t]*[^| \t]") { found = 1 }
+      END { exit !found }' "$labels"; then
+      echo "invalid: local tracker supports no tracker status column in the labels doc"
+    fi
   fi
   local pol; pol="$(factory_file "$ws" factory-policy.yaml)"
   if [[ ! -f "$pol" ]]; then

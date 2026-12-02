@@ -18,6 +18,11 @@ class LocalTracker(Tracker):
         self.dir = p if os.path.isabs(p) else os.path.join(ws.path, p)
         os.makedirs(self.dir, exist_ok=True)
 
+    @property
+    def closes(self):
+        """The local tracker always closes `done`/`wontfix` tickets; it has no intake filter or mirror."""
+        return True
+
     @contextmanager
     def _lock(self):
         with open(os.path.join(self.dir, ".lock"), "a+") as f:

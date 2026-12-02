@@ -3,6 +3,11 @@
 Callers use factory status names; the backend sees label strings from the workspace labels map.
 A ticket with zero factory labels has status `none` (L1's queue); two or more means a label swap
 is in progress (BR-5) and every reader skips it.
+
+A product's own ticket flow is described by three workflow settings (`Workspace.workflow`), each
+reproducing the default when unset: an intake filter on L1's queue (`_list_intake`), a one-way mirror of
+the factory status to the tracker's own status (`_mirror`, never read back, BR-15), and whether the
+factory closes `done`/`wontfix` tickets (`closes`).
 """
 import hashlib
 from datetime import datetime, timezone
@@ -31,6 +36,24 @@ class TrackerError(Exception):
 class Tracker:
     def __init__(self, ws):
         self.ws = ws
+        self.mirror_log = []   # one sentence per tracker-status mirror that failed; the worker reports them
+
+    @property
+    def closes(self):
+        """False when the product set `close: {}`: a person closes tickets, the factory only labels them."""
+        return self.ws.workflow["close"] != {}
+
+    def finished(self, ticket):
+        """True when a ticket left the pipeline: closed, or labelled `done`/`wontfix` (under `close: {}` such a
+        ticket stays open, yet is as finished as a closed one)."""
+        if ticket.get("state", "open") != "open":
+            return True
+        st, moving = self.status(ticket)
+        return not moving and st in ("done", "wontfix")
+
+    def ref(self, tid):
+        """How people write a ticket's id in text (`#12`; Jira overrides with its key)."""
+        return "#" + str(tid)
 
     # ---- primitives (backends implement)
     def _list_open(self, label=None, limit=500):
@@ -59,6 +82,23 @@ class Tracker:
 
     def _close(self, tid, reason):
         raise NotImplementedError
+
+    def _list_intake(self):
+        """Open tickets that may enter L1 (the product's intake filter applies here only)."""
+        return self._list_open()
+
+    def _mirror(self, tid, status):
+        """Set the tracker's own status for `status` (ws.tracker_status[status]). Backends that support a
+        mirror override this; raising is fine, the caller logs it."""
+
+    def _mirror_safe(self, tid, status):
+        if status not in self.ws.tracker_status:
+            return
+        try:
+            self._mirror(tid, status)
+        except Exception as e:  # noqa: BLE001 - best effort: labels stay the truth
+            self.mirror_log.append(f"Tracker status not mirrored for {self.ref(tid)} "
+                                   f"(`{status}` → {self.ws.tracker_status[status]}): {e}")
 
     def _search_body(self, text):
         """Open tickets whose body contains `text` (may over-match; callers re-check)."""
@@ -92,7 +132,7 @@ class Tracker:
 
     def list(self, status, limit=50):
         if status == "none":
-            cands = self._list_open()
+            cands = self._list_intake()
         else:
             cands = self._list_open(label=self.ws.labels[status])
         out = []
@@ -132,6 +172,7 @@ class Tracker:
         for lb in current:
             if lb in self.ws.status_of_label and (to == "none" or lb != self.ws.labels[to]):
                 self._remove_label(tid, lb)
+        self._mirror_safe(tid, to)
 
     def set_status(self, tid, to):
         t = self._get(str(tid))
@@ -178,6 +219,8 @@ class Tracker:
                 self._delete_comment(tid, cid)
             except Exception:
                 pass
+        else:
+            self._mirror_safe(tid, to)
         return won
 
     def release(self, tid, to, step, run, reason, attempt=None, **facts):
@@ -194,7 +237,7 @@ class Tracker:
         hits = []
         for t in self._search_body(fp):
             full = self._get(t["id"])
-            if full.get("state", "open") != "open":
+            if self.finished(full):
                 continue
             if any(m.get("value") == fp for m in markers.parse(full.get("body", "")) if m.kind == "fingerprint"):
                 hits.append(full)
@@ -226,7 +269,8 @@ class Tracker:
         if status not in ("done", "wontfix"):
             raise TrackerError("close is only for done and wontfix")
         self.set_status(tid, status)
-        self._close(str(tid), status)
+        if self.closes:
+            self._close(str(tid), status)
 
     def ensure_labels(self):
         made = []
@@ -237,7 +281,8 @@ class Tracker:
 
 
 def _num(tid):
+    """The number in a ticket id: `12` → 12, `EX-123` → 123, else 0 (for sorting)."""
     try:
-        return int(tid)
+        return int(str(tid).rsplit("-", 1)[-1])
     except ValueError:
         return 0

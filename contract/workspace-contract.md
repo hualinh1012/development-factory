@@ -33,8 +33,12 @@ contract_version: 2            # required; 1 or 2 (this document describes 2)
 factory_version: v0.1.0        # required; the factory tag this product runs on
 product: example               # required; short product name
 tracker:                       # v2, required: how the tracker adapter reaches the tracker
-  type: github                 # github | local
+  type: github                 # github | local | jira
   repo: example/example-workspace   # github: owner/name; local: `path:` (folder of JSON tickets)
+  # site: https://example.atlassian.net   # jira: required, with project: EX (every query is scoped to it)
+  intake: 'assignee:alice -label:epic'   # optional: narrows L1's queue only (github: search qualifiers; jira: JQL); not for local
+  close: {}                    # optional: {} = a person closes tickets, the worker only labels; unset = done/wontfix close them
+  board: {project: example/1, field: Status}   # optional, github: Projects board the status mirror writes to; not for local
 deploy:                        # v2, optional: product-level deploy, verification and rollback (L10)
   command: "make deploy ENV=prod"
   verify: "make smoke ENV=prod"
@@ -47,6 +51,8 @@ protected:                     # optional; globs agents may not edit in any repo
 repos:                         # required; at least one
   - name: example-api          # required; folder under repos/ (letters, digits, . _ - only)
     url: https://github.com/example/example-api.git   # required; HTTPS preferred
+    host: gitlab               # optional; github | gitlab; inferred from the URL's domain (github.com, gitlab.com), required on any other domain
+    pr: {ready: person}        # optional; who un-drafts factory PRs: factory (default) | person
     path: .                    # optional; only "." : this repo is the workspace itself (single-repo product)
     branch: main               # required; the branch factory PRs target and L8 merges into
     release_branch: main       # optional; the branch the product deploys from, reached only by PRs from `branch` (see below)
@@ -72,9 +78,19 @@ A small product can skip the separate workspace: the code repo has the `.factory
 
 ## Status labels
 
-The labels doc maps every factory status to a label string in the product's tracker, as table rows of the form `` | `status` | `label` | ``. In v2 all 31 statuses in the [state machine](../workflows/state-machine.md) must be mapped, plus the sizes; the [skeleton's labels doc](../templates/workspace-skeleton/.factory/labels.md) is a complete example with the factory defaults (each status's own name, except `triage` → `needs-triage`; sizes `size:XS` … `size:L`). Create the labels with `trackers/<type>/adapter --workspace <dir> ensure-labels`.
+The labels doc maps every factory status to a label string in the product's tracker, as table rows of the form `` | `status` | `label` | ``, with an optional third column `` | `status` | `label` | Tracker status | `` (see below). In v2 all 31 statuses in the [state machine](../workflows/state-machine.md) must be mapped, plus the sizes; the [skeleton's labels doc](../templates/workspace-skeleton/.factory/labels.md) is a complete example with the factory defaults (each status's own name, except `triage` → `needs-triage`; sizes `size:XS` … `size:L`). Create the labels with `trackers/<type>/adapter --workspace <dir> ensure-labels`.
 
 Status labels are exclusive, and only the factory's step worker sets them.
+
+The optional third column counts as a tracker status only when its table header is named `Tracker status` (case-insensitive); under any other header (`Notes`, say) it is ignored. It names the product tracker's own status for that factory status (for example `In Progress`). The worker then mirrors it after the label swap: one way, best effort, never read back; labels stay the state. An empty or missing cell leaves the tracker's status alone, and two-column rows stay valid. Only `done` and `wontfix` may map to a status the tracker counts as closed (Jira's Done category): the factory reads that as a closed ticket, so the worker refuses such a mirror for any other status and reports it. A `local` tracker rejects a non-empty cell, `intake` and `board`.
+
+## Workflow settings
+
+`tracker.intake`, `tracker.close`, `tracker.board` and a repo's `pr.ready` are optional; unset, each keeps the factory's default behaviour. `intake` is a filter clause without `ORDER BY` (GitHub search qualifiers; Jira JQL, ANDed onto the L1 query) and narrows only L1's queue (tickets with no factory label). `close: {}` makes a person close tickets. On Jira, unset means a person closes. `board` locates the Projects board for the status mirror. `pr.ready: person` leaves un-drafting a repo's PRs to a person: it applies to L4 and to the human L8 hand-over (which then hands over a draft). Factory-mode L8 still un-drafts, because it merges.
+
+### Credentials
+
+Credentials come only from the environment of the shell that starts the worker; which variable holds what, and what agents see, is in [D §3](../docs/architecture/D-technology-architecture.md#3-identity-and-access).
 
 ## `factory-policy.yaml`
 
