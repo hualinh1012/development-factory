@@ -1,7 +1,0 @@
-/repos/*
-!/repos/README.md
-!/repos/AGENTS.md
-!/repos/CLAUDE.md
-.DS_Store
-.env
-.env.*

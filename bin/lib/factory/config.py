@@ -17,11 +17,40 @@ class ConfigError(Exception):
     pass
 
 
+def _guards():
+    """guards/lib/common.py: the one implementation of globs and of where workspace files live."""
+    lib = os.path.join(FACTORY, "guards", "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import common
+    return common
+
+
 def glob_match(relpath, globs):
-    """The guards' glob semantics (one implementation, in guards/lib/common.py)."""
-    sys.path.insert(0, os.path.join(FACTORY, "guards", "lib"))
-    from common import glob_match as gm  # noqa: E402
-    return gm(relpath, globs)
+    return _guards().glob_match(relpath, globs)
+
+
+def factory_file(ws, name):
+    return _guards().factory_file(ws, name)
+
+
+def find_workspace(start):
+    return _guards().find_workspace(os.path.realpath(start))
+
+
+def onboarded(ws):
+    return os.path.isfile(factory_file(ws, "repos.yaml"))
+
+
+def product_names():
+    """The products the factory works on here: folders under products/ that have .factory/repos.yaml
+    and are enabled in products/catalog.yaml."""
+    from . import catalog
+    d = products_dir()
+    if not os.path.isdir(d):
+        return []
+    on = {n for n, e in catalog.load().items() if e["enabled"]}
+    return sorted(n for n in os.listdir(d) if n in on and onboarded(os.path.join(d, n)))
 
 
 def load_yaml(path):
@@ -70,17 +99,29 @@ def products_dir():
 # ---------------------------------------------------------------- labels doc
 
 DEFAULT_LABELS = {"triage": "needs-triage"}
-_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|")
+_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|(?:\s*([^|]*?)\s*\|)?")
 
 
 def parse_labels_doc(text):
     """Map factory status → label string from the workspace labels doc's table rows
-    (`| \\`status\\` | \\`label\\` |`). Unmapped statuses use the factory default."""
+    (`| \\`status\\` | \\`label\\` |`). Unmapped statuses use the factory default.
+    An optional third column names the tracker's own status the worker mirrors a factory status to;
+    only non-empty cells are returned, as {factory status: tracker status}."""
     found = {}
+    tracker_status = {}
+    mirror = False  # the nearest table header above has a "Tracker status" third column
     for line in text.splitlines():
-        m = _ROW.match(line.strip())
+        line = line.strip()
+        m = _ROW.match(line)
+        if not m:
+            if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line):  # a header, not the |---| rule
+                cells = [c.strip(" `	").lower() for c in line.strip("|").split("|")]
+                mirror = len(cells) >= 3 and cells[2] == "tracker status"
+            continue
         if m:
             found[m.group(1).strip()] = m.group(2).strip()
+            if mirror and m.group(3):
+                tracker_status[m.group(1).strip()] = m.group(3)
     labels = {}
     for st in all_statuses():
         if st == "none":
@@ -88,7 +129,7 @@ def parse_labels_doc(text):
         labels[st] = found.get(st, DEFAULT_LABELS.get(st, st))
     for size in steps_config()["sizes"]:
         labels["size:" + size] = found.get(size, "size:" + size)
-    return labels, found
+    return labels, found, tracker_status
 
 
 # ---------------------------------------------------------------- workspace
@@ -96,30 +137,53 @@ def parse_labels_doc(text):
 class Workspace:
     def __init__(self, path):
         self.path = os.path.realpath(path)
-        self.repos_yaml = load_yaml(os.path.join(self.path, "repos.yaml"))
+        self.repos_yaml = load_yaml(factory_file(self.path, "repos.yaml"))
         self.name = os.path.basename(self.path)
         self.product = self.repos_yaml.get("product") or self.name
         agents = self.repos_yaml.get("agents") or {}
-        self.labels_doc = os.path.join(self.path, agents.get("labels") or "docs/agents/triage-labels.md")
-        self.tracker_doc = os.path.join(self.path, agents.get("issue_tracker") or "docs/agents/issue-tracker.md")
+        self.labels_doc = self._doc(agents.get("labels"), "labels.md")
+        self.tracker_doc = self._doc(agents.get("issue_tracker"), "issue-tracker.md")
         text = open(self.labels_doc).read() if os.path.isfile(self.labels_doc) else ""
-        self.labels, self.mapped = parse_labels_doc(text)
+        self.labels, self.mapped, self.tracker_status = parse_labels_doc(text)
         self.status_of_label = {v: k for k, v in self.labels.items() if not k.startswith("size:")}
         self.size_of_label = {v: k[5:] for k, v in self.labels.items() if k.startswith("size:")}
-        pol_path = os.path.join(self.path, "factory-policy.yaml")
+        pol_path = factory_file(self.path, "factory-policy.yaml")
         self.policy_raw = load_yaml(pol_path) if os.path.isfile(pol_path) else {}
         self.policy = Policy(self.policy_raw)
 
+    def _doc(self, override, default):
+        """A doc's path: `agents.*` in repos.yaml, relative to the workspace root, else in .factory/."""
+        return os.path.join(self.path, override) if override else factory_file(self.path, default)
+
     @classmethod
-    def for_product(cls, product):
+    def for_product(cls, product, allow_disabled=False):
         p = os.path.join(products_dir(), product)
-        if not os.path.isfile(os.path.join(p, "repos.yaml")):
+        if not os.path.isdir(p):
             raise ConfigError(f"no workspace at {p} (run bin/bootstrap.sh first)")
+        if not onboarded(p):
+            raise ConfigError(f"product '{product}' is not onboarded: {p} has no .factory/ (use the product-onboard skill)")
+        if not allow_disabled:
+            from . import catalog
+            why = catalog.disabled_reason(product)
+            if why:
+                raise ConfigError(why)
         return cls(p)
 
     @property
     def tracker_cfg(self):
         return self.repos_yaml.get("tracker") or {}
+
+    @property
+    def workflow(self):
+        """Per-product workflow settings from `tracker:`. None = unset = the factory's default behaviour;
+        `close: {}` means a person closes tickets."""
+        t = self.tracker_cfg
+        return {"intake": t.get("intake"), "close": t.get("close"), "board": t.get("board")}
+
+    def repo_pr_ready(self, name):
+        """Who un-drafts a repo's factory PRs: "factory" (default) or "person"."""
+        r = self.repo(name) or {}
+        return (r.get("pr") or {}).get("ready") or "factory"
 
     @property
     def deploy_cfg(self):
@@ -151,6 +215,21 @@ class Workspace:
         if r:
             globs += _as_list(r.get("protected"))
         return globs
+
+
+_HOSTS = {"github.com": "github", "gitlab.com": "gitlab"}
+
+
+def host_of_repo(repo_cfg):
+    """The git host of a repos.yaml entry: `host:` if set, else inferred from the URL's domain."""
+    if repo_cfg.get("host"):
+        return repo_cfg["host"]
+    url = repo_cfg.get("url") or ""
+    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)", url)
+    domain = m.group(1).lower() if m else ""
+    if domain in _HOSTS:
+        return _HOSTS[domain]
+    raise ConfigError(f"repo {repo_cfg.get('name')}: set host: (github | gitlab) for {domain}")
 
 
 def _as_list(v):

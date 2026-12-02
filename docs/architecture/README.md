@@ -41,7 +41,7 @@ Read the one section that owns the fact.
 | Tracker adapter commands | [C-app §8](C-application-architecture.md#8-interfaces) |
 | Technology choices | [D §1](D-technology-architecture.md#1-technology-choices) |
 | Ops repo, workflows, scaling | [D §2.1](D-technology-architecture.md#21-automation-mode-github-actions-or-any-platform) |
-| Local mode | [D §2.2](D-technology-architecture.md#22-local-mode-chat-or-cli-with-sub-agents) |
+| Local mode | [D §2.2](D-technology-architecture.md#22-local-mode-chat-or-cli) |
 | Dashboard hosting | [D §2.4](D-technology-architecture.md#24-where-the-dashboard-runs) |
 | Bot identity and tokens | [D §3](D-technology-architecture.md#3-identity-and-access) |
 | Guardrail layers, prompt-injection defence | [D §4](D-technology-architecture.md#4-guardrails-in-depth) |

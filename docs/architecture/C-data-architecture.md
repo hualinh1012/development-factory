@@ -15,11 +15,11 @@ What information the factory uses, which system owns each piece, and the formats
 | **Technical design** for a ticket | Ticket tracker (a design comment), or a design doc in the repo when large | L3 | L4, L5 |
 | **Branch, commits, PR, review** | Git host | L3, L4, L6, L5, people | L5–L9 |
 | **CI check results** | Git host / CI | CI | L8, L9 |
-| **Product configuration**: tracker, repos, protected paths, deploy commands | Workspace `repos.yaml` | Product owner (by PR) | All components |
-| **Product factory policy**: step modes, limits, eligible sizes | Workspace `factory-policy.yaml` | Factory maintainer only (by PR; code owner) | All components |
+| **Product configuration**: tracker, repos, protected paths, deploy commands | Workspace `.factory/repos.yaml` | Product owner (by PR) | All components |
+| **Product factory policy**: step modes, limits, eligible sizes | Workspace `.factory/factory-policy.yaml` | Factory maintainer only | All components |
 | **Conversations** with people (grilling, design questions) | Ticket comments, in both run modes | L2, L3, people | All steps, dashboard |
 | **Product context**: architecture, ADRs, glossary | Workspace docs | People, L2 (glossary, ADRs) | Agents |
-| **Tracker how-to, status → label map** | Workspace `docs/agents/` | Product owner | Agents, tracker adapter |
+| **Tracker how-to, status → label map** | Workspace `.factory/` | Product owner | Agents, tracker adapter |
 | **Factory process**: steps, statuses, limits, rules, model tiers | Factory `workflows/`, `rules/` | Factory maintainer (by PR) | All components |
 | **Products served** in automation mode: workspace URL, factory version, enabled | Factory ops repo `products.yaml` | Factory maintainer / operator (by PR) | Automation workflows, dashboard |
 | **Skills and their upstream origin** | Factory `skills/<group>/`, `skills.lock.yaml` | Factory maintainer, skill sync | Agents |
@@ -31,7 +31,7 @@ The factory never copies a fact from its owner. For example, it reads label stri
 
 ## 2. Status label catalogue
 
-A factory status is a **label** on the ticket ([BR-15](B-business-architecture.md#5-business-rules)). The factory never uses a tracker's own status field, workflow, board or custom fields, so it works on GitHub, Jira, Linear or anything with labels, comments and open/closed, with no setup beyond creating the labels. The tracker's own status field belongs to people; the factory only closes tickets when they reach `done` or `wontfix`.
+A factory status is a **label** on the ticket ([BR-15](B-business-architecture.md#5-business-rules)). The factory never reads a tracker's own status field, workflow, board or custom fields, so it works on GitHub, Jira, Linear or anything with labels, comments and open/closed, with no setup beyond creating the labels. The tracker's own status belongs to people, unless the product opts in to a one-way mirror: the labels doc's `Tracker status` column names the tracker status the worker *writes* after each label swap, best effort and never read back. The factory closes tickets when they reach `done` or `wontfix`, unless the product sets `tracker.close: {}` (a person closes); an intake filter (`tracker.intake`) narrows which unlabelled tickets enter L1. These settings are described in the [workspace contract](../../contract/workspace-contract.md).
 
 The status label is the queue. Each status has exactly one **consumer**: the step (or person) that acts on it. A working status always belongs to the step that set it. Which step sets each label is in [B §3](B-business-architecture.md#3-value-stream-ticket-to-verified-release).
 
@@ -106,7 +106,7 @@ repos:
       e2e: "make test-integration"   # new: used by L9
 ```
 
-**`factory-policy.yaml`: factory autonomy, owned by the factory maintainer only** ([BR-17](B-business-architecture.md#5-business-rules)). The workspace's `CODEOWNERS` names the factory maintainer for this file, branch protection requires their review, and agents may never edit it.
+**`factory-policy.yaml`: factory autonomy, owned by the factory maintainer only** ([BR-17](B-business-architecture.md#5-business-rules)). Agents may never edit it; a product that commits `.factory/` can also guard it with `CODEOWNERS` and branch protection.
 
 ```yaml
 policy_version: 1
@@ -135,6 +135,7 @@ The factory records its own bookkeeping as HTML comments in ticket and PR commen
 | `design complexity= open_points=` | Ticket | L3 | The technical plan and design L4 follows: approach, modules and interfaces touched, test strategy, risks. `complexity` (`low`, `medium`, `high`) and `open_points` choose L4's model tier |
 | `batch id= tickets=` | Tickets in a deploy | L10 | Which tickets went out together |
 | `report {json}` | Ticket | Step worker | The step report: the record of every run ([§6](#6-step-report)) |
+| `note step= run=` | Ticket | Step worker, on a result's `comment` | Marks it as the factory's, so it is never taken for a person's answer |
 | `verdict value= sha= risk= run=` | PR | Step worker, from L5's result | L5's verdict on one head commit, and whether the change is a two-way door; L8 merges only on a signed `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
 
 **Counting.** Loop counts come from the worker's own markers, never from markers an agent writes: failed attempts are `release` markers since the ticket was last handed on, review cycles are L6 `report`s that set `in-review`, clarification rounds are L2 `report`s that set `needs-info` ([limits](../../workflows/limits.md)). L3's design (`complexity`, `open_points`) and blockers (`blocked_by`) travel in its `report`.

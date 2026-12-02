@@ -1,4 +1,6 @@
-/products/
+/products/*
+!/products/AGENTS.md
+!/products/CLAUDE.md
 /runs/
 .idea/
 .DS_Store

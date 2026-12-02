@@ -1,4 +1,4 @@
-Closes <!-- ticket link -->
+Refs <!-- ticket link; not "Closes": merging must not close the ticket, the pipeline does after it is verified -->
 
 ## Summary
 <!-- The smallest visual or few lines that make the change clear. -->

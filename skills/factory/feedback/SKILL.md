@@ -14,9 +14,9 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 
 ## Process
 
-1. **Load the work.** Read the ticket, its L3 design comment and its PR (tracker doc commands), the PR diff, the reviews, comments and inline threads in `pr-review.json` (your run context names it), and the latest factory report on the ticket. Every unresolved thread and every human comment since the last factory commit is yours to address. State the PR and ticket you're working on.
+1. **Load the work.** Read the ticket (`ticket.json` in the result folder), its L3 design comment and its PR (MR on GitLab; the allowed commands in your run context), the PR diff, the reviews, comments and inline threads in `pr-review.json` (your run context names it), and the latest factory report on the ticket. Every unresolved thread and every human comment since the last factory commit is yours to address. State the PR and ticket you're working on.
 2. **Work in your run's checkout**, already detached at the PR's head (`git rev-parse --show-toplevel` first). Commit there; don't check the branch out.
-3. **Conflicts and checks.** When the latest report says the PR conflicts, `git fetch origin` and `git merge origin/<base>`, and resolve with both sides' intent; when it names failed checks, read `gh pr checks` and fix the cause. A guard that blocks the merge commit, or a conflict you can't settle → `needs-human`.
+3. **Conflicts and checks.** When the latest report says the PR conflicts, `git fetch origin` and `git merge origin/<base>`, and resolve with both sides' intent; when it names failed checks, read the checks with the allowed command in your run context and fix the cause. A guard that blocks the merge commit, or a conflict you can't settle → `needs-human`.
 4. **Address each comment.** For each one: fix it test-first with the `tdd` skill, or, if you disagree, reply with a concrete reason instead of changing code. Blocking findings from the [review rubric](../../../rules/review-rubric.md) are fixed or escalated, every one.
 5. **Verify.** Run the repo's `commands` (tests and lint) from `repos.yaml`. All green before you push.
 6. **Push** normal commits with the push command in your run context; history stays as it is.

@@ -18,7 +18,7 @@ from .trackers import load as load_tracker
 from .trackers.base import now_iso
 
 # Environment the agent must never inherit (D §3, D16).
-SCRUB = ("FACTORY_SIGNING_KEY", "FACTORY_DASHBOARD_TOKEN", "GH_APP_PRIVATE_KEY", "FACTORY_APP_PRIVATE_KEY")
+SCRUB = ("FACTORY_SIGNING_KEY", "FACTORY_SIGNING_KEY_OLD", "FACTORY_SIGNING_KEY_CMD", "FACTORY_GH_TOKEN", "FACTORY_JIRA_EMAIL", "FACTORY_JIRA_API_TOKEN", "FACTORY_GITLAB_TOKEN", "FACTORY_DASHBOARD_TOKEN", "GH_APP_PRIVATE_KEY", "FACTORY_APP_PRIVATE_KEY")
 TRANSIENT = {"intake", "triaging", "designing", "implementing", "reviewing", "fixing", "merging", "harvesting",
              "testing", "deploying", "verifying"}
 
@@ -31,21 +31,46 @@ def work_root():
     return os.environ.get("FACTORY_WORK_DIR") or os.path.join(os.environ.get("TMPDIR", "/tmp"), "factory-work")
 
 
+def plain(text):
+    """Agent text as the worker posts it: it can't carry factory markers of its own."""
+    return re.sub(r"<!--(\s*)factory:", r"<!--\1not-factory:", text or "")
+
+
+DISCLAIMER = "> *Written by an AI agent in a factory run.*"
+
+
+def disclosed(text):
+    """The text under the factory's AI disclaimer, once, whatever disclaimer the agent wrote."""
+    body = re.sub(r"\A(\s*>\s*\*[^\n]*\bAI\b[^\n]*\*[ \t]*(\n|\Z))+", "", plain(text)).strip()
+    return f"{DISCLAIMER}\n\n{body}"
+
+
+def with_mirror_log(tracker, summary):
+    """`summary` plus the tracker-status mirror failures not reported yet (the mirror is best effort)."""
+    log = getattr(tracker, "mirror_log", None)
+    if not log:
+        return summary
+    lines = list(log)
+    del log[:]
+    return (summary + "\n\n" + "\n".join(lines)).strip()
+
+
 class StepError(Exception):
     pass
 
 
 class Worker:
-    def __init__(self, step, product, agent=None, mode="local", run=None, tracker=None):
+    def __init__(self, step, product, agent=None, mode="local", run=None, tracker=None, allow_disabled=False):
         self.step = step
         self.sdef = config.step_def(step)
-        self.ws = config.Workspace.for_product(product)
+        self.ws = config.Workspace.for_product(product, allow_disabled=allow_disabled)
         self.product = product
         self.agent = agent
         self.mode = mode
         self.run = run or new_run_id()
         self.tracker = tracker or load_tracker(self.ws)
         self.started = time.time()
+        self.review_pr = None          # L5: the PR before_review() picked
 
     # ------------------------------------------------------------ helpers
     def _runlog(self, ticket, outcome, status_after=None, claim="won", exit_code=0, model=None, repo=None):
@@ -84,6 +109,11 @@ class Worker:
                     return 0
         return 0
 
+    def factory_readies(self, ticket):
+        """True unless the ticket's repo says a person un-drafts its PRs (repos.yaml `pr.ready: person`)."""
+        repo = self.repo_of(ticket)
+        return not repo or self.ws.repo_pr_ready(repo) == "factory"
+
     def repo_of(self, ticket):
         for r in reversed(self.reports(ticket)):
             if r.get("repo") and self.ws.repo(r["repo"]):
@@ -101,6 +131,103 @@ class Worker:
             if pr:
                 return pr
         return None
+
+    def prs_of(self, ticket):
+        """Every PR on record for the ticket. `pr_of` is the one the pipeline is working on."""
+        out = []
+        for r in self.reports(ticket):
+            ln = r.get("links") or {}
+            for u in (ln.get("prs") or []) + ([ln["pr"]] if ln.get("pr") else []):
+                if u not in out:
+                    out.append(u)
+        return out
+
+    def find_prs(self, ticket):
+        """PRs a person made for this ticket: named in a person's comment, or found on the git host (linked
+        for GitHub tracker + GitHub host, else searched by the ticket's ref). Only the product's own repos count."""
+        own = []   # (host name, lowercased repo path, repo config)
+        for r in self.ws.repos_yaml.get("repos") or []:
+            m = re.match(r"^https?://[^/]+/(.+?)(?:\.git)?/?$", r.get("url") or "", re.I)
+            try:
+                host = githost.for_repo(r)
+            except (config.ConfigError, githost.GitHostError):
+                continue
+            if m:
+                own.append((host.name, m.group(1).lower(), r, host))
+        keys = {(n, p) for n, p, _, _ in own}
+
+        def is_own(url):
+            try:
+                host = githost.for_url(url)
+            except githost.GitHostError:
+                return False
+            parsed = host.parse_pr_url(url)
+            return bool(parsed) and (host.name, parsed[0].lower()) in keys
+
+        urls = []
+        for c in ticket.get("comments", []):
+            if not markers.parse(c.get("body", "")):
+                urls += [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\]\"']+", c.get("body", ""))]
+        canon = []
+        for u in urls:
+            try:
+                u = githost.for_url(u).canonical_url(u)
+            except githost.GitHostError:
+                u = None
+            if u and is_own(u):
+                canon.append(u)
+        urls = canon
+        tracker_type = self.ws.tracker_cfg.get("type")
+        for name, path, r, host in own:
+            if name == "github" and tracker_type in ("github", "local"):
+                continue   # as before: GitHub tracker links PRs itself; a local ticket's "#n" says nothing on GitHub
+            urls += host.search_prs(path, self.tracker.ref(ticket["id"]))   # `#12` stays a number, not a word
+        if tracker_type == "github":
+            urls += [u for u in githost.linked_prs(self.ws.tracker_cfg["repo"], ticket["id"]) if is_own(u)]
+        out = []
+        for u in urls:
+            if u not in out:
+                out.append(u)
+        return out
+
+    def before_review(self, ticket):
+        """L5's mechanical checks. Returns (result, None) when no review is needed, else (None, the PR to
+        review). Covers tickets a person implemented, which have no L4 report."""
+        prs = self.prs_of(ticket) or self.find_prs(ticket)
+        if not prs:
+            return {"label": "needs-human", "outcome": "to-human", "summary": "No PR is linked to this ticket. "
+                    "Comment the PR's URL here, then set `in-review` again."}, None
+        if not all(u.startswith("https://") for u in prs):
+            return None, None
+        links = {"prs": prs}
+        infos = [(u, githost.for_url(u).pr_info(u)) for u in prs]
+        live = [(u, i) for u, i in infos if i["state"] != "CLOSED"]
+        if not live:
+            return {"label": "needs-human", "outcome": "to-human", "links": links,
+                    "summary": "Every PR of this ticket was closed without merging."}, None
+        todo = [(u, i) for u, i in live if i["state"] != "MERGED"]
+        if not todo:
+            return {"label": "merged", "outcome": "handed-on", "links": dict(links, pr=live[-1][0]),
+                    "summary": "A person merged every PR of this ticket: " + ", ".join(u for u, _ in live) + "."}, None
+        base = (self.ws.repo(self.repo_of(ticket) or "") or {}).get("branch")
+        wrong = [f"{u} targets `{i['base']}`" for u, i in todo if base and i["base"] and i["base"] != base]
+        if wrong:
+            return {"label": "needs-human", "outcome": "to-human", "links": links,
+                    "summary": f"{'; '.join(wrong)}; this repo's PRs target `{base}`. Retarget, then set `in-review`."}, None
+        for u, i in todo:
+            v = self.verdict(i)
+            if not v or v.get("sha") != i["head"] or v.get("value") != "approve":
+                return None, u
+        return {"label": "approved", "outcome": "handed-on", "links": dict(links, pr=todo[0][0]),
+                "summary": "L5 already approved the head of every open PR of this ticket."}, None
+
+    @staticmethod
+    def verdict(info):
+        vs = [m for c in info["comments"] for m in markers.parse(c["body"]) if m.kind == "verdict" and m.trusted()]
+        return vs[-1] if vs else None
+
+    def protected_hits(self, info, repo=None):
+        return [f for f in info["files"] if config.glob_match(f, self.ws.protected_globs(repo))]
 
     # ------------------------------------------------------------ model tier (C-app §5)
     def model_for(self, ticket):
@@ -171,6 +298,13 @@ class Worker:
             if cycles >= self.ws.policy.limits["review_cycles"]:
                 return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
                                              "summary": f"Review loop cap reached ({cycles} fix cycles)."}, inp)
+        if self.step == "L5":
+            try:
+                r, self.review_pr = self.before_review(ticket)
+            except githost.GitHostError as e:
+                return self.fail(ticket, str(e))
+            if r:
+                return self.hand_on(ticket, r, inp)
         if self.sdef["runner"] == "script":
             try:
                 result = getattr(self, "script_" + self.step)(ticket)
@@ -202,21 +336,56 @@ class Worker:
             raise
         with open(os.path.join(rd, "claim.json"), "w") as f:
             json.dump(info, f, indent=1)
+        self._snapshots(ticket, res)
         return info
+
+    def _snapshots(self, ticket, res):
+        """What an agent reads instead of the tracker: the ticket with its comments, and for the steps that
+        look for duplicates (L2, L7) the open tickets. A listing that fails writes [] and the run goes on."""
+        try:
+            t = self.tracker.get(ticket["id"])
+        except Exception:
+            t = ticket
+        with open(os.path.join(res, "ticket.json"), "w") as f:
+            json.dump(t, f, indent=1)
+        if self.step not in ("L2", "L7"):
+            return
+        try:
+            seen, rows = set(), []
+            for x in self.tracker.list_all() + self.tracker.list("none"):
+                if x["id"] not in seen:
+                    seen.add(x["id"])
+                    rows.append({"id": x["id"], "title": x.get("title", ""), "labels": x.get("labels", [])})
+        except Exception:
+            rows = []
+        with open(os.path.join(res, "open-tickets.json"), "w") as f:
+            json.dump(rows, f, indent=1)
 
     def _checkout(self, ticket, info, rd):
         """The run's own worktree: the PR's head for L5 and L6, the base branch for the rest. Steps that
         read a PR also get its reviews, comments and inline threads as pr-review.json."""
         src = self.ws.repo_dir(info["repo"])
         base = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
-        url = self.pr_of(ticket) if self.step in ("L5", "L6", "L7") else None
-        pr = githost.pr_info(url) if url and url.startswith("https://") else None
-        if pr:
-            with open(os.path.join(info["result_dir"], "pr-review.json"), "w") as f:
-                json.dump({"pr": url, "head": pr["head"], "reviews": pr["reviews"], "comments": pr["comments"],
-                           "threads": githost.review_threads(url)}, f, indent=1)
+        url, pr, pr_url = None, None, None
+        if self.step in ("L5", "L6", "L7"):
+            url = self.review_pr or self.pr_of(ticket)
+            urls = [u for u in self.prs_of(ticket) if u != url] if self.step == "L7" else []
+            recs = []
+            for u in ([url] if url else []) + urls:
+                if u.startswith("https://"):
+                    i = githost.for_url(u).pr_info(u)
+                    pr, pr_url = pr or i, pr_url or u
+                    recs.append({"pr": u, "head": i["head"], "reviews": i["reviews"], "comments": i["comments"],
+                                 "threads": githost.for_url(u).review_threads(u)})
+            if recs:
+                with open(os.path.join(info["result_dir"], "pr-review.json"), "w") as f:
+                    json.dump(recs[0] if len(recs) == 1 else dict(recs[0], others=recs[1:]), f, indent=1)
+                info["pr"] = recs[0]["pr"]
+                if self.step == "L5":
+                    info["prs"] = self.prs_of(ticket) or self.find_prs(ticket)
         at_head = pr and self.step in ("L5", "L6")
-        sha = workdir.resolve(src, base, pr["number"] if at_head else None)
+        sha = workdir.resolve(src, base, pr["number"] if at_head else None,
+                              pr_ref=githost.for_url(pr_url).pr_ref(pr["number"]) if at_head else None)
         info.update(base=base, repo_dir=src, pr_branch=pr["branch"] if at_head else None)
         info["folder"] = workdir.add(src, os.path.join(rd, "tree"), sha)
 
@@ -279,6 +448,7 @@ class Worker:
         ticket = self.tracker.get(ticket["id"])
         if ticket["in_transition"] or ticket["status"] != info["working"]:
             self._runlog(ticket["id"], "lost-claim", claim="lost")
+            self._cleanup(info)
             return {"outcome": "lost-claim", "reason": f"ticket is now {ticket['status']}"}
         self.started = min(self.started, info.get("started") or self.started)
         path = os.path.join(info["result_dir"], "result.json")
@@ -325,10 +495,11 @@ class Worker:
             raise StepError("blocked needs blocked_by (ticket ids)")
         if self.step == "L4" and lab == "in-review" and not (r.get("links") or {}).get("pr"):
             raise StepError("in-review needs links.pr")
-        if self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://"):
+        if (self.step == "L4" and lab == "in-review" and r["links"]["pr"].startswith("https://")
+                and self.factory_readies(ticket)):
             try:  # factory PRs are never drafts: a person must be able to merge an approved one as it is
-                if githost.pr_info(r["links"]["pr"])["draft"]:
-                    githost.mark_ready(r["links"]["pr"])
+                if githost.for_url(r["links"]["pr"]).pr_info(r["links"]["pr"])["draft"]:
+                    githost.for_url(r["links"]["pr"]).mark_ready(r["links"]["pr"])
             except githost.GitHostError as e:
                 raise StepError(f"could not mark the PR ready for review: {e}") from e
         if self.step == "L5" and lab in ("approved", "changes-requested"):
@@ -338,12 +509,12 @@ class Worker:
                 raise StepError(f"{lab} needs verdict.value={want} and verdict.sha")
             if lab == "approved" and v.get("merge_risk") not in ("two-way", "one-way"):
                 raise StepError("approved needs verdict.merge_risk (two-way or one-way)")
-            pr = (r.get("links") or {}).get("pr") or self.pr_of(ticket)
+            pr = info.get("pr") or (r.get("links") or {}).get("pr") or self.pr_of(ticket)
             if not pr:
                 raise StepError("no PR to attach the verdict to")
             r.setdefault("links", {})["pr"] = pr
             if pr.startswith("https://"):
-                head = githost.pr_info(pr)["head"]
+                head = githost.for_url(pr).pr_info(pr)["head"]
                 if head != v["sha"]:
                     raise StepError(f"verdict is for {v['sha'][:7]} but the PR head is {str(head)[:7]}")
         for i, c in enumerate(r.get("create_tickets") or []):
@@ -367,7 +538,7 @@ class Worker:
     # ------------------------------------------------------------ hand on / fail
     def hand_on(self, ticket, r, label_before, info=None):
         tid = ticket["id"]
-        lab, summary = r["label"], r.get("summary", "").strip()
+        lab, summary = r["label"], plain(r.get("summary", "")).strip()
         extra, notes = {}, []
         # mechanical gates on L2's decision (BR-2, BR-6, BR-10)
         if self.step == "L2":
@@ -391,6 +562,20 @@ class Worker:
                 for lb in old:
                     if lb != self.ws.labels["size:" + r["size"]]:
                         self.tracker._remove_label(tid, lb)
+        if self.step == "L5" and info and r.get("verdict"):
+            pr = r["links"]["pr"]
+            r["links"]["prs"] = info.get("prs") or None
+            if pr.startswith("https://"):
+                if lab == "changes-requested":
+                    hits = self.protected_hits(githost.for_url(pr).pr_info(pr), info.get("repo"))
+                    if hits:
+                        lab, r["outcome"] = "needs-human", "to-human"
+                        notes.append(f"The PR touches paths agents may not edit ({', '.join(hits[:3])}), so the "
+                                     "changes are a person's. Set `in-review` when they are done.")
+                elif any(self._needs_review(u) for u in info.get("prs") or [] if u != pr):
+                    lab = "in-review"
+                    notes.append("The ticket has another open PR to review.")
+            r["links"] = {k: v for k, v in r["links"].items() if v}
         if r.get("design"):
             extra["design"] = r["design"]
         if r.get("blocked_by"):
@@ -399,7 +584,8 @@ class Worker:
             extra["verdict"] = r["verdict"]
             pr = r["links"]["pr"]
             if pr.startswith("https://"):
-                githost.comment(pr, f"**Factory verdict:** {r['verdict']['value']} on `{r['verdict']['sha'][:7]}` "
+                githost.for_url(pr).comment(
+                    pr, f"**Factory verdict:** {r['verdict']['value']} on `{r['verdict']['sha'][:7]}` "
                                     f"(run `{self.run}`)\n" + markers.fmt(
                                         "verdict", value=r["verdict"]["value"], sha=r["verdict"]["sha"],
                                         risk=r["verdict"].get("merge_risk"), run=self.run))
@@ -407,12 +593,13 @@ class Worker:
         gen = self.generation(ticket) + 1
         for c in r.get("create_tickets") or []:
             status = c.get("status", "none") if self.step == "L2" and c.get("status") in ("triage",) else "none"
-            body = (c.get("body") or "") + f"\n\nCreated by {self.step} {self.sdef['name']} from #{tid}.\n"
+            body = (c.get("body") or "") + f"\n\nCreated by {self.step} {self.sdef['name']} from {self.tracker.ref(tid)}.\n"
             nid, fresh = self.tracker.create(c["title"], body, status, c.get("fingerprint"), origin=tid,
                                              step=self.step, generation=gen, extra_labels=[f"from:{self.step}"])
             created.append({"id": nid, "created": fresh})
         if notes:
             summary = (summary + "\n\n" + " ".join(notes)).strip()
+        summary = with_mirror_log(self.tracker, summary)
         repo = (r.get("repo") if self.step == "L2" else None) or (info or {}).get("repo") or self.repo_of(ticket) \
             if (self.sdef.get("needs_repo") or self.step == "L2") else None
         model = f"tier:{info['tier']}" if info and info.get("tier") else (info or {}).get("model")
@@ -422,17 +609,24 @@ class Worker:
                                   links=r.get("links"), created=created,
                                   duration_s=int(time.time() - self.started), repo=repo, extra=extra)
         if r.get("comment"):
-            self.tracker.comment(tid, r["comment"])
+            # marked, so nobody's reader takes it for a person's answer
+            self.tracker.comment(tid, disclosed(r["comment"]) + "\n\n" + markers.fmt("note", step=self.step, run=self.run))
         self.tracker.comment(tid, text)
         if lab in ("done", "wontfix"):
             self.tracker.close(tid, lab)
         else:
             self.tracker.set_status(tid, lab)
+        summary = with_mirror_log(self.tracker, summary)   # the final swap mirrors after the report comment
         report.notify(self.product, tid, ticket.get("title", ""), data, summary)
         self._runlog(tid, r.get("outcome", "handed-on"), lab, model=model, repo=repo)
         self._cleanup(info)
         return {"outcome": r.get("outcome", "handed-on"), "ticket": tid, "label": lab, "run": self.run,
                 "created": created}
+
+    def _needs_review(self, url):
+        i = githost.for_url(url).pr_info(url)
+        v = self.verdict(i)
+        return i["state"] == "OPEN" and not (v and v.get("value") == "approve" and v.get("sha") == i["head"])
 
     def fail(self, ticket, reason, info=None, outcome="failed"):
         tid = ticket["id"]
@@ -470,14 +664,14 @@ class Worker:
         for fp in fps:
             older = [t for t in self.tracker.find(fp) if t["id"] != ticket["id"] and _older(t, ticket)]
             if older:
-                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{older[0]['id']}"},
-                        "summary": f"Duplicate of #{older[0]['id']} (same fingerprint)."}
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": self.tracker.ref(older[0]['id'])},
+                        "summary": f"Duplicate of {self.tracker.ref(older[0]['id'])} (same fingerprint)."}
         norm = _norm_title(ticket.get("title", ""))
         for t in self.tracker.list_all():
             if t["id"] != ticket["id"] and _norm_title(t.get("title", "")) == norm and _older(t, ticket) \
-                    and t.get("status") not in ("intake",):
-                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": f"#{t['id']}"},
-                        "summary": f"Duplicate of #{t['id']} (same title)."}
+                    and t.get("status") not in ("intake", "done", "wontfix"):
+                return {"label": "wontfix", "outcome": "handed-on", "links": {"duplicate_of": self.tracker.ref(t['id'])},
+                        "summary": f"Duplicate of {self.tracker.ref(t['id'])} (same title)."}
         return {"label": "triage", "outcome": "handed-on", "summary": "New ticket queued for triage."}
 
     def pr_route(self, info):
@@ -487,19 +681,36 @@ class Worker:
             return {"label": "merged", "outcome": "handed-on", "summary": "Already merged."}
         if info["state"] == "CLOSED":
             return {"label": "needs-human", "outcome": "to-human", "summary": "The PR was closed without merging."}
-        if info["mergeable"] == "CONFLICTING":
-            return {"label": "changes-requested", "outcome": "handed-on",
-                    "summary": f"The PR conflicts with `{info['base']}`: merge that branch into it and resolve."}
         red = githost.checks_red(info)
-        if red:
-            return {"label": "changes-requested", "outcome": "handed-on",
-                    "summary": f"Checks failed on the PR: {', '.join(red[:5])}."}
-        vs = [m for c in info["comments"] for m in markers.parse(c["body"]) if m.kind == "verdict" and m.trusted()]
-        if vs and vs[-1].get("sha") != info["head"]:
+        why = f"The PR conflicts with `{info['base']}`: merge that branch into it and resolve." \
+            if info["mergeable"] == "CONFLICTING" else f"Checks failed on the PR: {', '.join(red[:5])}." if red else None
+        if why:
+            hits = self.protected_hits(info)
+            if hits:
+                return {"label": "needs-human", "outcome": "to-human", "summary":
+                        f"{why} It touches paths agents may not edit ({', '.join(hits[:3])}), so this is a person's."}
+            return {"label": "changes-requested", "outcome": "handed-on", "summary": why}
+        v = self.verdict(info)
+        if v and v.get("sha") != info["head"]:
             return {"label": "in-review", "outcome": "handed-on",
-                    "summary": f"The PR changed since L5's verdict on `{str(vs[-1].get('sha'))[:7]}`; its head is "
+                    "summary": f"The PR changed since L5's verdict on `{str(v.get('sha'))[:7]}`; its head is "
                                f"`{str(info['head'])[:7]}`."}
         return None
+
+    def prs_route(self, prs):
+        """`pr_route` for a ticket with one or more PRs: the first that isn't ready decides, and the ticket is
+        `merged` when all are. Returns (result or None, [(url, info)] still open)."""
+        infos = [(u, githost.for_url(u).pr_info(u)) for u in prs if u.startswith("https://")]
+        if len(infos) > 1:      # a closed PR beside live ones was replaced, not refused
+            infos = [x for x in infos if x[1]["state"] != "CLOSED"] or infos
+        open_ = [(u, i) for u, i in infos if i["state"] != "MERGED"]
+        if infos and not open_:
+            return dict(self.pr_route(infos[-1][1]), links={"pr": infos[-1][0]}), []
+        for u, i in open_:
+            r = self.pr_route(i)
+            if r:
+                return dict(r, links={"pr": u}), open_
+        return None, open_
 
     def human_L8(self, ticket):
         """Merge is a person's: hand over only a PR they can merge as it is."""
@@ -508,13 +719,13 @@ class Worker:
         pr = self.pr_of(ticket)
         if not pr or not pr.startswith("https://"):
             return wait
-        info = githost.pr_info(pr)
-        r = self.pr_route(info)
+        r, open_ = self.prs_route(self.prs_of(ticket))
         if r:
-            return dict(r, links={"pr": pr})
-        if info["draft"]:
-            githost.mark_ready(pr)
-        if info["checks"] and not githost.checks_green(info):
+            return r
+        for u, info in open_:
+            if info["draft"] and self.factory_readies(ticket):
+                githost.for_url(u).mark_ready(u)
+        if any(i["checks"] and not githost.checks_green(i) for _, i in open_):
             wait["summary"] += " Checks are still running."
         return dict(wait, links={"pr": pr})
 
@@ -524,10 +735,13 @@ class Worker:
         why = []
         if not pr:
             return {"label": "needs-human", "outcome": "to-human", "summary": "No PR is recorded for this ticket."}
-        info = githost.pr_info(pr)
-        r = self.pr_route(info)
+        r, open_ = self.prs_route(self.prs_of(ticket))
         if r:
-            return dict(r, links={"pr": pr})
+            return r
+        if len(open_) > 1:
+            return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
+                    "summary": "A person must merge: the ticket has more than one open PR."}
+        pr, info = open_[0] if open_ else (pr, githost.for_url(pr).pr_info(pr))
         if not os.environ.get("FACTORY_SIGNING_KEY"):
             why.append("no signing key, so the factory verdict can't be trusted")
         verdicts = [(c, m) for c in info["comments"] for m in markers.parse(c["body"])
@@ -548,27 +762,28 @@ class Worker:
         if hits:
             why.append(f"touches protected paths ({', '.join(hits[:3])})")
         for rv in info["reviews"]:
-            if rv["state"] == "CHANGES_REQUESTED" and (not v_at or (rv["at"] or "") > v_at):
+            if rv["state"] == "CHANGES_REQUESTED" and (not v_at or not rv["at"] or rv["at"] > v_at):
+                # a review with no time (GitLab's) may be newer than the verdict: it blocks (fail closed)
                 why.append(f"{rv['author']} requested changes")
         # BR-8: no human comment unresolved. Review threads have a resolved state; PR comments
         # don't, so a person's comment after the verdict counts as open until L5 reviews again.
         try:
-            open_threads = [t for t in githost.unresolved_threads(pr) if t["author"] != bot]
+            open_threads = [t for t in githost.for_url(pr).unresolved_threads(pr) if t["author"] != bot]
             if open_threads:
                 who = sorted({t["author"] for t in open_threads})
                 why.append(f"{len(open_threads)} unresolved review thread(s) from {', '.join(who)}")
         except githost.GitHostError as e:
             why.append(f"review threads could not be read ({e})")
-        later = [c for c in info["comments"] if v_at and (c["at"] or "") > v_at and c["author"] != bot
-                 and not markers.parse(c["body"])]
+        # by marker, not by author: in local mode a person and the factory can share an account
+        later = [c for c in info["comments"] if v_at and (c["at"] or "") > v_at and not markers.parse(c["body"])]
         if later:
             why.append(f"{', '.join(sorted({c['author'] for c in later}))} commented after the verdict")
         if why:
             return {"label": "awaiting-merge", "outcome": "to-human", "links": {"pr": pr},
                     "summary": "A person must merge: " + "; ".join(why) + "."}
         if info["draft"]:
-            githost.mark_ready(pr)
-        githost.merge(pr, info["head"])
+            githost.for_url(pr).mark_ready(pr)
+        githost.for_url(pr).merge(pr, info["head"])
         return {"label": "merged", "outcome": "handed-on", "links": {"pr": pr},
                 "summary": f"Merged {pr} at `{info['head'][:7]}` under the product's factory merge policy."}
 
@@ -582,11 +797,11 @@ class Worker:
         src, base = self.ws.repo_dir(repo), r.get("branch") or "main"
         sha = workdir.resolve(src, base)
         at = f"{base}@{sha[:7]}"
-        pr = self.pr_of(ticket)
-        merged = githost.pr_info(pr)["merge_commit"] if pr and pr.startswith("https://") else None
-        if merged and subprocess.run(["git", "-C", src, "merge-base", "--is-ancestor", merged, sha],
-                                     capture_output=True).returncode != 0:
-            raise StepError(f"{at} does not contain {merged[:7]}, the merge of {pr}")
+        for pr in self.prs_of(ticket) or self.find_prs(ticket):
+            merged = githost.for_url(pr).pr_info(pr)["merge_commit"] if pr.startswith("https://") else None
+            if merged and subprocess.run(["git", "-C", src, "merge-base", "--is-ancestor", merged, sha],
+                                         capture_output=True).returncode != 0:
+                raise StepError(f"{at} does not contain {merged[:7]}, the merge of {pr}")
         tree = os.path.join(work_root(), self.product, self.run, "tests")
         try:
             os.makedirs(os.path.dirname(tree), exist_ok=True)
@@ -598,8 +813,8 @@ class Worker:
             return {"label": "ready-to-deploy", "outcome": "handed-on", "summary": f"`{cmd}` passed in {repo} at {at}."}
         res = {"label": "test-failed", "outcome": "handed-on",
                "summary": f"`{cmd}` failed in {repo} at {at}; a failure ticket was filed.",
-               "create_tickets": [{"title": f"Automated tests fail in {repo} after #{ticket['id']}",
-                                   "body": f"`{cmd}` failed after #{ticket['id']} merged.\n\n```\n{out[-3000:]}\n```",
+               "create_tickets": [{"title": f"Automated tests fail in {repo} after {self.tracker.ref(ticket['id'])}",
+                                   "body": f"`{cmd}` failed after {self.tracker.ref(ticket['id'])} merged.\n\n```\n{out[-3000:]}\n```",
                                    "fingerprint": f"repo:{repo}|test:{cmd}"}]}
         return self._diagnose(ticket, res, out)
 
@@ -655,7 +870,8 @@ class Worker:
                     if ok:
                         self.tracker.comment(t["id"], markers.fmt("batch", id=bid, tickets=ids))
                         self.hand_on(t, {"label": "deployed", "outcome": "handed-on",
-                                         "summary": f"Deployed in batch `{bid}` with #{ids.replace(',', ', #')}."},
+                                         "summary": f"Deployed in batch `{bid}` with "
+                                                    f"{', '.join(self.tracker.ref(x['id']) for x in batch)}."},
                                      "ready-to-deploy")
                         out["deployed"].append(t["id"])
                     else:
@@ -699,7 +915,7 @@ class Worker:
         return won
 
     def _incident(self, tickets, label_before, phase, log):
-        ids = ", ".join("#" + t["id"] for t in tickets)
+        ids = ", ".join(self.tracker.ref(t["id"]) for t in tickets)
         res = {"label": "deploy-failed", "outcome": "handed-on",
                "summary": f"The {phase} failed for {ids}; an incident ticket was filed.",
                "create_tickets": [{"title": f"{self.product}: {phase} failed for {ids}",

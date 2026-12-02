@@ -14,7 +14,7 @@ _upstream() {
   { echo "---"; echo "name: alpha"; echo "---"; _lines; } > "$U/skills/eng/alpha/SKILL.md"
   { echo "---"; echo "name: beta"; echo "---"; _lines; } > "$U/skills/eng/beta/SKILL.md"
   commit_all "$U" c1; C1="$(git -C "$U" rev-parse HEAD)"
-  sed -i '' 's/^line 1$/line 1 upstream/' "$U/skills/eng/alpha/SKILL.md"
+  sed_i 's/^line 1$/line 1 upstream/' "$U/skills/eng/alpha/SKILL.md"
   echo notes > "$U/skills/eng/beta/NOTES.md"
   mkdir -p "$U/skills/eng/gamma"; printf -- '---\nname: gamma\n---\n' > "$U/skills/eng/gamma/SKILL.md"
   commit_all "$U" c2; C2="$(git -C "$U" rev-parse HEAD)"
@@ -58,13 +58,13 @@ test_dry_run_changes_nothing() {
 
 test_ours_only_kept() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
+  sed_i 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
   assert_eq ours-only "$(_status alpha "$(_sy merge --ref "$C1")")"
 }
 
 test_clean_merge() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
+  sed_i 's/^line 8$/line 8 ours/' "$R/skills/up/alpha/SKILL.md"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq merged-clean "$(_status alpha "$r")"
   local f; f="$(cat "$R/skills/up/alpha/SKILL.md")"
@@ -75,7 +75,7 @@ test_clean_merge() {
 
 test_conflict_not_bumped() {
   _upstream; _import alpha "$C1"
-  sed -i '' 's/^line 1$/line 1 ours/' "$R/skills/up/alpha/SKILL.md"
+  sed_i 's/^line 1$/line 1 ours/' "$R/skills/up/alpha/SKILL.md"
   local r; r="$(_sy merge --ref "$C2" --apply)"
   assert_eq conflict "$(_status alpha "$r")"
   assert_contains "$(cat "$R/skills/up/alpha/SKILL.md")" "<<<<<<<"

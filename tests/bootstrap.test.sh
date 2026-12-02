@@ -68,18 +68,18 @@ test_other_branch_untouched() {
 
 test_missing_contract_file_fails() {
   _remotes
-  git -C "$T/src/ws" rm -q docs/agents/triage-labels.md; commit_all "$T/src/ws" rm
+  git -C "$T/src/ws" rm -q .factory/labels.md; commit_all "$T/src/ws" rm
   git -C "$T/src/ws" push -q "$T/remotes/ws.git" main
   local out rc=0; out="$(_boot 2>&1)" || rc=$?
   assert_eq 1 "$rc"
-  assert_contains "$out" "missing: docs/agents/triage-labels.md"
+  assert_contains "$out" "missing: .factory/labels.md"
 }
 
 test_override_paths_honoured() {
   local d; d="$(mktmp)/ws"
   make_workspace "$d" '[{"name":"a","url":"file:///x","branch":"main"}]'
-  mv "$d/docs/agents/triage-labels.md" "$d/docs/labels.md"
-  yq -i '.agents.labels = "docs/labels.md"' "$d/repos.yaml"
+  mkdir -p "$d/docs" && mv "$d/.factory/labels.md" "$d/docs/labels.md"
+  yq -i '.agents.labels = "docs/labels.md"' "$d/.factory/repos.yaml"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
   assert_exit 0 validate_workspace "$d"
 }
@@ -87,7 +87,7 @@ test_override_paths_honoured() {
 test_invalid_repos_yaml_reported() {
   local d; d="$(mktmp)/ws"
   make_workspace "$d" '[{"name":"a","url":"file:///x","branch":"main"},{"name":"a","url":"file:///y"}]'
-  yq -i '.contract_version = 9' "$d/repos.yaml"
+  yq -i '.contract_version = 9' "$d/.factory/repos.yaml"
   source "$FACTORY_ROOT/bin/lib/contract.sh"
   local out rc=0; out="$(validate_workspace "$d" 2>&1)" || rc=$?
   assert_eq 1 "$rc"
@@ -98,7 +98,7 @@ test_invalid_repos_yaml_reported() {
 
 test_strict_version_mismatch_fails() {
   _remotes
-  yq -i '.factory_version = "v9.9.9"' "$T/src/ws/repos.yaml"; commit_all "$T/src/ws" pin
+  yq -i '.factory_version = "v9.9.9"' "$T/src/ws/.factory/repos.yaml"; commit_all "$T/src/ws" pin
   git -C "$T/src/ws" push -q "$T/remotes/ws.git" main
   local out rc=0; out="$(_boot 2>&1)" || rc=$?
   assert_eq 0 "$rc"

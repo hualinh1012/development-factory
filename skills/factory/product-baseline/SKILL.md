@@ -11,7 +11,7 @@ Third product skill: `product-onboard` → `product-grill` → **baseline** → 
 
 The baseline is a [versioned documents](../../../skills/_shared/versioned-documents.md); each run writes its next version.
 
-1. **Load** the workspace `AGENTS.md`, `repos.yaml`, the brief's current accepted version if there is one, the baseline's current version if there is one, and every repo's README and docs.
+1. **Load** the workspace's map (`.factory/AGENTS.md`) and `AGENTS.md`, the docs the map links to, `.factory/repos.yaml`, the brief's current accepted version if there is one, the baseline's current version if there is one, and every repo's README and docs.
 2. **Investigate each repo** (one sub-agent per repo when there are several, each with a fresh context and this section list). Every claim carries evidence: a file path with line, a command and its output, or "not found".
    - **Purpose and boundaries**: what it does, what it owns, who calls it.
    - **Structure**: main modules and how they depend on each other.
@@ -28,4 +28,4 @@ The baseline is a [versioned documents](../../../skills/_shared/versioned-docume
 
 ## Output
 
-The next version of the baseline in `docs/architecture/baseline/` (or where the workspace's `AGENTS.md` keeps architecture docs), citing the brief version it checked against: the sections above per repo, then the product-level picture, the shortfalls, and risks numbered `R1…` (stable across versions). Done means every section of every repo is filled with evidence or marked "not found". Show the person the summary, the top five risks and the `Changes from` list; mark it `Accepted` when they agree. Then point at `product-target`.
+The next version of the baseline in `docs/architecture/baseline/` (or where the map's Architecture section says architecture docs live), citing the brief version it checked against: the sections above per repo, then the product-level picture, the shortfalls, and risks numbered `R1…` (stable across versions). Done means every section of every repo is filled with evidence or marked "not found". Show the person the summary, the top five risks and the `Changes from` list; mark it `Accepted` when they agree. Then point at `product-target`.

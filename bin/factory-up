@@ -47,11 +47,19 @@ expand_steps() {
 read -ra RUN_STEPS <<<"$(expand_steps "$STEPS")"
 
 if [[ ${#PRODUCTS[@]} -eq 0 ]]; then
+  source "$FACTORY/bin/lib/contract.sh"
   for d in "$PRODUCTS_DIR"/*/; do
-    [[ -f "$d/repos.yaml" && "$(yq '.contract_version' "$d/repos.yaml")" == 2 ]] && PRODUCTS+=("$(basename "$d")")
+    f="$(factory_file "$d" repos.yaml)"; [[ -f "$f" && "$(yq '.contract_version' "$f")" == 2 ]] || continue
+    if product_enabled "$PRODUCTS_DIR" "$(basename "$d")"; then PRODUCTS+=("$(basename "$d")")
+    else echo "skipping $(basename "$d"): not enabled in $PRODUCTS_DIR/catalog.yaml" >&2; fi
+  done
+else
+  source "$FACTORY/bin/lib/contract.sh"
+  for p in "${PRODUCTS[@]}"; do
+    product_enabled "$PRODUCTS_DIR" "$p" || { echo "product '$p' is not enabled in $PRODUCTS_DIR/catalog.yaml (run bin/factory-catalog enable $p)" >&2; exit 1; }
   done
 fi
-[[ ${#PRODUCTS[@]} -gt 0 ]] || { echo "no contract-v2 products under $PRODUCTS_DIR" >&2; exit 1; }
+[[ ${#PRODUCTS[@]} -gt 0 ]] || { echo "no enabled contract-v2 products under $PRODUCTS_DIR (see bin/factory-catalog list)" >&2; exit 1; }
 
 secs() { case "$1" in *m) echo $(( ${1%m} * 60 )) ;; *h) echo $(( ${1%h} * 3600 )) ;; *s) echo "${1%s}" ;; *) echo "$1" ;; esac; }
 

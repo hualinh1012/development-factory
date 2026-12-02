@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """check-protected-path <path>: exit 0 allow, 2 deny when the path matches a protected glob
-of the nearest workspace repos.yaml (global `protected` + the owning repo's `protected`).
+of the nearest workspace's .factory/repos.yaml (global `protected` + the owning repo's `protected`).
 
 During factory runs (FACTORY_RUN=1) it also denies: the factory itself, the workspace files that
 configure the guardrails and the product policy, the CI configuration every product protects by
@@ -10,12 +10,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from common import ALLOW, as_list, deny, find_repos_yaml, glob_match, main_checkout_path, yaml_json  # noqa: E402
+from common import ALLOW, as_list, deny, factory_file, find_workspace, glob_match, main_checkout_path, yaml_json  # noqa: E402
 
 FACTORY = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 # Files that configure the guardrails themselves; agents may not edit them during factory runs.
-GUARDRAIL_FILES = ["repos.yaml", "AGENTS.md", "CLAUDE.md", "docs/agents/**", ".gitignore", "factory-policy.yaml",
-                   "CODEOWNERS", ".github/**", "docs/CODEOWNERS"]
+GUARDRAIL_FILES = [".factory/**", "AGENTS.md", "CLAUDE.md", "docs/agents/**", ".gitignore", "CODEOWNERS", ".github/**", "docs/CODEOWNERS"]
 # CI configuration, protected in every product repo during factory runs (BR-7).
 DEFAULT_PROTECTED = [".github/workflows/**", ".github/actions/**", ".gitlab-ci.yml", ".gitlab-ci/**",
                      ".circleci/**", ".buildkite/**", "Jenkinsfile", "azure-pipelines.yml", ".drone.yml",
@@ -40,10 +39,11 @@ def main():
     if in_run and _under(path, FACTORY):
         deny(f"'{path}' is part of the factory; agents may not edit it during a factory run")
     path = main_checkout_path(path)
-    ry = find_repos_yaml(os.path.dirname(path))
-    if not ry:
+    ws = find_workspace(os.path.dirname(path))
+    if not ws:
         return ALLOW
-    ws = os.path.dirname(os.path.realpath(ry))
+    ws = os.path.realpath(ws)
+    ry = factory_file(ws, "repos.yaml")
     cfg = yaml_json(ry)
     if not isinstance(cfg, dict):
         raise ValueError(f"{ry} is not a mapping")

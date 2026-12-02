@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Merge
 
-Step **L8 Merge** ([steps](../../../workflows/steps.md)) is a script in the step worker (`bin/factory-step L8 <product>`), not an agent. No agent merges: the guards refuse `gh pr merge` in every agent run.
+Step **L8 Merge** ([steps](../../../workflows/steps.md)) is a script in the step worker (`bin/factory-step L8 <product>`), not an agent. No agent merges: the guards refuse a PR merge (`glab mr merge`, and on GitHub `gh pr merge`) in every agent run.
 
 Under the product's merge policy:
 - **`human`** (the default): the worker claims the ticket and hands it to a person as `awaiting-merge`. When a person merges the PR, the supervisor sets `merged`.

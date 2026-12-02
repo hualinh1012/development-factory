@@ -28,7 +28,7 @@ flowchart TB
     UI[Web UI]
   end
   subgraph Product workspace
-    CFG[repos.yaml + factory-policy.yaml]
+    CFG[.factory/]
     DOCS[AGENTS.md, tracker + label docs]
   end
   TR[(Ticket tracker)]
@@ -62,7 +62,7 @@ flowchart TB
 | **Step definitions** (`workflows/steps.yaml`) | For each step L1–L10: input status, working status, allowed outputs, skill, timeout, allowlist, whether it needs a repo, default mode, model tier |
 | **Step worker** (`bin/factory-step <step> <product>`) | One pass of one step: find candidates, claim one, run it, verify the outcome, release or hand on |
 | **Automation runner** (workflow templates in the factory, deployed in the factory ops repo; GitHub Actions first) | Runs step workers and the supervisor unattended for every product listed in the ops repo: one workflow per step, on schedules (and later forwarded events), scaled out |
-| **Local conductor** (`factory` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session claims tickets (`factory-step claim`), hands each one to a sub-agent running the step's skill, and has the worker check the result (`factory-step complete`) |
+| **Local conductor** (`factory` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session starts each step with `factory-step`, which claims a ticket, runs it in its own agent session through the launcher and checks the result |
 | **Supervisor** (`bin/factory-supervise`) | Releases stale claims, unblocks `blocked` tickets, sets `merged` when a person merged, enforces limits, reports to the dashboard |
 | **Tracker adapter** (`trackers/<type>/`) | The only code that talks to a ticket tracker: list by label, claim, swap labels, comment, create, link, close. Uses labels only, never the tracker's workflow or status fields |
 | **Launcher** (`bin/factory-run`) | Start an agent in the right folder with the three layers, the step's skill, allowlist and guardrails; log the run |
@@ -70,7 +70,7 @@ flowchart TB
 | **Skills** (`skills/<group>/`, discovered through `.agents/skills/`) | The instructions for each step's judgement work, and the product skills that prepare a product for the pipeline. Grouped by origin: `factory` (ours) and one folder per upstream |
 | **Guards + git hooks** (`guards/`, `githooks/`) | Mechanical guardrails for every agent |
 | **Bootstrap** (`bin/bootstrap.sh`) | Build or update a product tree on any machine or runner |
-| **Contract validator** (`bin/lib/contract.sh`) | Check a workspace provides what the factory needs, including that `factory-policy.yaml` is owned by the factory maintainer in `CODEOWNERS` |
+| **Contract validator** (`bin/lib/contract.sh`) | Check a workspace provides what the factory needs, and that the product is onboarded (has `.factory/`) |
 | **Skill sync** (`bin/sync-upstream-skills`) | Bring upstream skill changes into the factory's own copies |
 | **Run log** (`runs/*.jsonl`) | One record per run; the local fallback when the dashboard can't be reached |
 | **Factory dashboard** (`dashboard/`) | One small monolithic Python app for all products, with **no database**: it rebuilds its view from the trackers and is kept live by notifications from step workers |
@@ -184,18 +184,17 @@ Both modes use the same step definitions, statuses, claim protocol, skills and g
 | | Automation mode | Local mode |
 |---|---|---|
 | Driven by | A platform: GitHub Actions first, any CI or job runner later | A person's chat session (Claude Code, Codex, …) or `bin/factory-up` in a terminal |
-| Workers | One job per step pass, from platform templates; `max_parallel` workers per step | The session itself picks and claims; each claimed ticket goes to a **sub-agent** running the step's skill; sub-agents for different tickets can run in parallel |
+| Workers | One job per step pass, from platform templates; `max_parallel` workers per step | The session starts `factory-step` passes; each claims a ticket and runs it in its own agent session, several in parallel |
 | Triggers | Schedules plus tracker and git-host events | The person (`run L2`, `run the pipeline once`, `keep going`) or the `factory-up` loop |
 | Human gates | Through labels and ticket comments only | Through labels and ticket comments, and live in the chat; whatever is said in the chat is written back to the ticket ([BR-18](B-business-architecture.md#5-business-rules)), so the other mode can continue |
-| Scales by | Adding runners | The session's sub-agent limit |
+| Scales by | Adding runners | More passes in parallel, up to the step's `max_parallel` |
 | Good for | Running products unattended | Developing the factory, onboarding a product, supervised runs |
 
 **Local conductor skill (`factory`).** In a chat, the conductor:
 1. reads the product's factory policy
 2. lists each step's queue and shows the pipeline state
-3. for the steps the person asks for, claims tickets with the tracker adapter
-4. dispatches one sub-agent per claimed ticket, with the step's skill and the launcher's context
-5. checks each result status, releases failed claims and reports
+3. for the steps the person asks for, starts `factory-step` passes
+4. reports what each pass did
 
 It never does step work in its own context, so the session stays small and each ticket gets a fresh agent.
 
@@ -248,7 +247,7 @@ The trade-off: history covers what is in the trackers. Rebuild time grows with t
 
 The adapter reads label names from the workspace labels doc mapping, so callers only use factory status names. Every operation works on labels, comments and open/closed, so a new tracker needs only an adapter, never configuration inside the tracker. `set-status` swaps the status label; `close` is used only for `done` and `wontfix`.
 
-**Launcher.** `factory-run --agent <a> --step <Lx> --ticket <id> --run <run-id> [--tier <t>] <product>[/<repo>]`; `--context-only` prints the run's context for a local-mode sub-agent.
+**Launcher.** `factory-run --agent <a> --step <Lx> --ticket <id> --run <run-id> [--tier <t>] <product>[/<repo>]`; `--context-only` prints the run's context for a run a person does by hand.
 
 **Agent adapter.** Unchanged (see `adapters/README.md`).
 

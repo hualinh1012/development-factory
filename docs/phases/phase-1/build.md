@@ -32,7 +32,7 @@ All of it runs in `bash tests/run.sh` against the local tracker, fake agent CLIs
 
 | Item | Why open | Next |
 |---|---|---|
-| GitHub tracker and git host against real GitHub | Tested only through a fake `gh`; label creation, comment deletion and search are as documented by `gh` | Phase 2 exit check on the first product, in a sandbox repository |
+| GitHub tracker and git host against real GitHub | Used in three chat-mode rounds: listing, claims, labels, comments, ticket creation, PR reads and verdicts work. Factory-mode merge has not run | First product with `L8: factory` |
 | Automation workflows on GitHub Actions | Rendered and parsed, never run | First run from a real ops repo; check the App-token permission names |
 | Codex adapter | Never run: network in the sandbox, `--add-dir` under `--sandbox read-only`, model names in `models.yaml`, usage and cost from its output | First Codex run |
 | Low divergences R5–R10 | Listed in the [review after the build](conformance-review-after-build.md) | As each becomes relevant |
@@ -40,5 +40,5 @@ All of it runs in `bash tests/run.sh` against the local tracker, fake agent CLIs
 | CI-fix attempts per push (BR-6) | Not counted on their own; L5 requests changes on red checks, so they count as review cycles | Count when L6 starts fixing CI without a review |
 | Dashboard login | One shared basic-auth login, not SSO; closed tickets are known only from reports received since start | SSO when more than one team uses it |
 | Dashboard deployment | The image builds; where it runs is each organisation's choice | Add the host's deploy step in the ops repo |
-| First product's workspace on contract v2 | It lives in its own repository | Migrate there: `tracker`, all 31 labels (`ensure-labels`), `factory-policy.yaml`, `CODEOWNERS` |
-| Signing key in local mode | Without `FACTORY_SIGNING_KEY`, unsigned markers are trusted and L8 never merges | Set a key on any machine that runs local mode against a product other people also use |
+| Jira tracker and GitLab host against the real services | Built and tested against fakes only ([design](../gitlab-jira/design.md)); the Jira marker round-trip spike and `glab` flags are unchecked on the real services | First product on Jira or GitLab |
+| Products on the `.factory/` layout | Three products are onboarded on the layout before it | [Move each](../../../contract/workspace-contract.md#moving-a-workspace-to-factory) |

@@ -1,0 +1,29 @@
+contract_version: 2
+factory_version: v0.1.0
+product: example
+tracker:
+  type: github
+  repo: example/example
+  # Optional per-product workflow settings; unset = the factory's defaults (see the contract):
+  # intake: 'assignee:alice -label:epic'               # github: search qualifiers; jira: JQL; ANDed onto L1's queue
+  # close: {}                                          # a person closes tickets; the worker only labels
+  # board: {project: example/1, field: Status}         # github: Projects board for the status mirror
+  # jira instead of github:  type: jira, site: https://example.atlassian.net, project: EX
+deploy:                       # optional; L10 deploys and verifies with these (product's own pipeline)
+  command: "make deploy ENV=prod"
+  verify: "make smoke ENV=prod"
+  rollback: "make rollback ENV=prod"
+protected:
+  - "**/migrations/**"
+repos:
+  - name: example-api
+    url: https://github.com/example/example-api.git
+    # host: gitlab               # optional: github | gitlab; inferred from the URL's domain (github.com, gitlab.com)
+    # pr: {ready: person}        # optional: who un-drafts factory PRs: factory (default) | person
+    branch: main                 # factory PRs target this branch
+    # release_branch: main       # optional: deploy from here; then branch is e.g. develop
+    owns: [api]
+    protected: []
+    commands:
+      test: "make test"
+      e2e: "make test-integration"

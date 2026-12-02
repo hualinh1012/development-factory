@@ -176,7 +176,7 @@ test_mode_off_and_human_policy() {
 test_l5_verdict_checked_and_posted() {
   _setup; _fake_gh
   export FACTORY_SIGNING_KEY=k1
-  local id; id="$(_new t)"; _set "$id" in-review
+  local id; id="$(_l8_ticket)"; _set "$id" in-review
   echo '{"number":1,"url":"https://github.com/o/r/pull/1","state":"OPEN","headRefOid":"abc123","files":[],"statusCheckRollup":[],"reviews":[],"comments":[]}' > "$T/pr.json"
   FAKE_RESULT='{"label":"approved","summary":"ok","links":{"pr":"https://github.com/o/r/pull/1"},"verdict":{"value":"approve","sha":"zzz","merge_risk":"two-way"}}' \
     _step L5 sample >/dev/null
@@ -279,6 +279,27 @@ test_l8_human_hands_over_only_a_ready_pr() {
   "$STEP" L8 sample >/dev/null; assert_eq needs-human "$(_status "$id")"
 }
 
+test_l4_person_ready_keeps_draft() {
+  _setup; _fake_gh
+  yq -i '.repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
+  local id; id="$(_new t)"; _set "$id" planned
+  _ticket_json "$id" '.comments += [{"id":"90","body":"<!-- factory:report {\"label_after\":\"ready-for-agent\",\"repo\":\"api\",\"run\":\"r-0\",\"step\":\"L2\"} -->","author":"f","created_at":"2026-01-01T00:00:00Z"}]'
+  _pr_json ""   # isDraft: true
+  FAKE_RESULT='{"label":"in-review","summary":"PR.","links":{"pr":"https://github.com/o/r/pull/1"}}' _step L4 sample >/dev/null
+  assert_eq in-review "$(_status "$id")"
+  assert_not_contains "$(cat "$T/gh.log")" "pr ready"
+}
+
+test_human_l8_person_ready_hands_over_draft() {
+  _setup; _fake_gh
+  yq -i '.repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
+  local id; id="$(_l8_ticket)"
+  _pr_json "$(_unsigned_verdict)"   # isDraft: true
+  "$STEP" L8 sample >/dev/null
+  assert_eq awaiting-merge "$(_status "$id")"
+  assert_not_contains "$(cat "$T/gh.log")" "pr ready"
+}
+
 test_supervisor_sends_back_stale_waiting_prs() {
   _setup; _fake_gh
   local id; id="$(_l8_ticket)"; _set "$id" awaiting-merge
@@ -307,7 +328,7 @@ _origin() {
 
 test_l9_tests_the_base_branch_in_a_clean_worktree() {
   _setup; _origin
-  yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/repos.yaml"
+  yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/.factory/repos.yaml"
   local id; id="$(_new t)"; _set "$id" ready-to-test
   assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
   assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "main@${BASE_SHA:0:7}"
@@ -365,7 +386,7 @@ test_unreadable_threads_release_the_run() {
 
 test_guards_apply_in_run_worktrees() {
   _setup; _origin
-  yq -i '.repos[0].protected = ["infra/**"]' "$WS/repos.yaml"
+  yq -i '.repos[0].protected = ["infra/**"]' "$WS/.factory/repos.yaml"
   local id; id="$(_new t)"; _set "$id" planned
   local f; f="$("$STEP" claim L4 sample | jq -r .folder)"
   local G="$FACTORY_ROOT/guards"; mkdir -p "$f/infra"
@@ -374,7 +395,7 @@ test_guards_apply_in_run_worktrees() {
   FACTORY_RUN=1 assert_exit 0 "$G/check-protected-path" "$f/src/a.ts"
   # the same inside a hook, where git exports GIT_DIR
   ( cd "$f" && GIT_DIR="$(git rev-parse --git-dir)" assert_exit 2 "$G/check-protected-path" "$f/infra/main.tf" )
-  yq -i '.repos[0].release_branch = "rel"' "$WS/repos.yaml"
+  yq -i '.repos[0].release_branch = "rel"' "$WS/.factory/repos.yaml"
   ( cd "$f" && assert_exit 2 "$G/check-git-command" "git push origin HEAD:refs/heads/rel" )
   ( cd "$f" && assert_exit 0 "$G/check-git-command" "git push origin HEAD:refs/heads/factory/1-x" )
 }
@@ -384,7 +405,7 @@ test_l9_pass_and_fail() {
   local id; id="$(_new t)"; _set "$id" ready-to-test
   _ticket_json "$id" '.comments += [{"id":"90","body":"<!-- factory:report {\"repo\":\"api\",\"run\":\"r\",\"step\":\"L2\"} -->","author":"f","created_at":"2026-01-01T00:00:00Z"}]'
   assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
-  yq -i '.repos[0].commands.e2e = "echo boom; exit 1"' "$WS/repos.yaml"
+  yq -i '.repos[0].commands.e2e = "echo boom; exit 1"' "$WS/.factory/repos.yaml"
   _set "$id" ready-to-test
   assert_eq test-failed "$("$STEP" L9 sample | jq -r .label)"
   assert_eq 1 "$("${A[@]}" list --status none | jq length)"
@@ -392,7 +413,7 @@ test_l9_pass_and_fail() {
 
 test_l10_human_policy_then_verify() {
   _setup
-  yq -i '.deploy = {"command": "true", "verify": "true"}' "$WS/repos.yaml"
+  yq -i '.deploy = {"command": "true", "verify": "true"}' "$WS/.factory/repos.yaml"
   local a b; a="$(_new a)"; b="$(_new b)"; _set "$a" ready-to-deploy; _set "$b" ready-to-deploy
   assert_eq '["1","2"]' "$("$STEP" L10 sample | jq -c .to_human)"
   assert_eq awaiting-deploy "$(_status "$a")"
@@ -403,7 +424,7 @@ test_l10_human_policy_then_verify() {
 
 test_l10_factory_batch_and_rollback() {
   POLICY=$'policy_version: 1\nsteps:\n  L10: {mode: factory}' _setup
-  yq -i ".deploy = {\"command\": \"echo d >> $T/deploys\", \"verify\": \"false\", \"rollback\": \"echo r >> $T/rollbacks\"}" "$WS/repos.yaml"
+  yq -i ".deploy = {\"command\": \"echo d >> $T/deploys\", \"verify\": \"false\", \"rollback\": \"echo r >> $T/rollbacks\"}" "$WS/.factory/repos.yaml"
   local a b; a="$(_new a)"; b="$(_new b)"; _set "$a" ready-to-deploy; _set "$b" ready-to-deploy
   local out; out="$("$STEP" L10 sample)"
   assert_eq 1 "$(wc -l < "$T/deploys" | tr -d ' ')"    # one deploy for the batch
@@ -617,4 +638,171 @@ test_r4_unreadable_threads_fail_closed() {
   "$STEP" L8 sample >/dev/null
   assert_eq awaiting-merge "$(_status "$id")"
   assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "review threads could not be read"
+}
+
+# what the agent sees in its result folder: the ticket and, for L2, the open tickets
+test_ticket_snapshot_written() {
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+mkdir -p "$T/snap"; cp "\$FACTORY_RESULT_DIR"/*.json "$T/snap/" 2>/dev/null
+[[ -n "\${FAKE_RESULT:-}" ]] && printf '%s' "\$FAKE_RESULT" > "\$FACTORY_RESULT_DIR/result.json"
+exit 0
+SH
+  local id other; id="$(_new "CSV export" "Please add CSV export")"; other="$(_new "Dark mode")"
+  printf 'a note for the agent
+' > "$T/c.md"; "${A[@]}" comment "$id" --body-file "$T/c.md" >/dev/null
+  "$STEP" L1 sample >/dev/null
+  FAKE_RESULT='{"label":"ready-for-agent","summary":"Ready.","repo":"api","size":"S"}' _step L2 sample >/dev/null
+  assert_eq "$id" "$(jq -r .id "$T/snap/ticket.json")"
+  assert_contains "$(jq -r '[.comments[].body] | join("|")' "$T/snap/ticket.json")" "a note for the agent"
+  [[ -f "$T/snap/open-tickets.json" ]] || _fail "no open-tickets.json for L2"
+  assert_contains "$(jq -r '.[].id' "$T/snap/open-tickets.json")" "$id"
+  assert_eq "id,labels,title" "$(jq -r '.[0] | keys | join(",")' "$T/snap/open-tickets.json")"
+  rm -rf "$T/snap"
+  FAKE_RESULT='{"label":"planned","summary":"Design.","design":{"complexity":"high","open_points":1}}' _step L3 sample >/dev/null
+  assert_eq "$id" "$(jq -r .id "$T/snap/ticket.json")"
+  [[ ! -f "$T/snap/open-tickets.json" ]] || _fail "open-tickets.json written for L3"
+}
+
+# ---------------------------------------------------------------- end to end on tracker/host pairings
+# One ticket walks L1 → L2 → L3 → L4 → L5 (approve) → human L8 → a person merges → supervisor → L7 → L9 →
+# L10 (factory deploy) → done, with fake agents, on pairings other than local tracker + GitHub.
+source "${FACTORY_ROOT:-$(dirname "${BASH_SOURCE[0]}")/..}/tests/helpers/fake_glab.sh"
+source "${FACTORY_ROOT:-$(dirname "${BASH_SOURCE[0]}")/..}/tests/helpers/fake_gh_issues.sh"
+
+_e2e() {  # _e2e <repo url>: product `sample` in $WS, repo api checked out without an origin, factory deploys
+  T="$(mktmp)"
+  export FACTORY_PRODUCTS_DIR="$T/products" FACTORY_RUNS_DIR="$T/runs" FACTORY_WORK_DIR="$T/work"
+  unset FACTORY_SIGNING_KEY FACTORY_DASHBOARD_URL
+  WS="$T/products/sample"
+  make_v2_workspace "$WS" "[{\"name\":\"api\",\"url\":\"$1\",\"branch\":\"main\",\"commands\":{\"test\":\"true\",\"e2e\":\"true\"}}]" \
+    $'policy_version: 1\nsteps:\n  L10: {mode: factory}'
+  yq -i '.deploy = {"command": "true", "verify": "true"}' "$WS/.factory/repos.yaml"
+  make_repo "$WS/repos/api"
+  HEAD_SHA="$(git -C "$WS/repos/api" rev-parse HEAD)"
+  fake_agent "$T/bin"
+  export PATH="$T/bin:$PATH"
+}
+
+_e2e_jira() {  # Jira tracker (project EX, issue EX-1) on a fake Jira; transitions to In Progress (21) and Validation (31)
+  JD="$T/jira"; mkdir -p "$JD"
+  export FACTORY_JIRA_EMAIL=bot@example.com FACTORY_JIRA_API_TOKEN=tok
+  local port; port="$(python3 -I -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])")"
+  P="$port" yq -i '.tracker = {"type": "jira", "site": "http://127.0.0.1:" + strenv(P), "project": "EX"}' "$WS/.factory/repos.yaml"
+  echo '[{"key": "EX-1", "summary": "CSV export", "description": "Add CSV export.", "labels": [], "status": "To Do",
+          "category": "new", "created": "2020-01-01T00:00:00.000+0000", "comments": []}]' > "$JD/issues.json"
+  echo '[{"id": "21", "name": "Start", "to": "In Progress"}, {"id": "31", "name": "Validate", "to": "Validation"}]' \
+    > "$JD/transitions.json"
+  python3 -I "$FACTORY_ROOT/tests/helpers/fake_jira.py" "$port" "$JD" >/dev/null 2>&1 &
+  JPID=$!
+  trap 'rc=$?; kill '"$JPID"' 2>/dev/null; cleanup_tmp; exit $rc' EXIT
+  local i; for i in $(seq 1 50); do [[ -f "$JD/started" ]] && break; sleep 0.1; done
+  A=("$FACTORY_ROOT/trackers/jira/adapter" --workspace "$WS")
+}
+
+_e2e_gh_host() {  # fake gh for the GitHub host: `pr view` → $T/pr.json, `pr list` → $T/pr-list.json, no threads
+  cat > "$T/bin/gh" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$T/gh.log"
+case "\$1 \$2" in
+  "pr view") cat "$T/pr.json" ;;
+  "pr list") cat "$T/pr-list.json" ;;
+  "pr comment") cat >> "$T/pr-comments.txt" ;;
+  "api graphql") echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
+esac
+exit 0
+SH
+  chmod +x "$T/bin/gh"
+}
+
+_e2e_mr() {  # _e2e_mr <jq filter>: write or change the fake glab's MR !1 of g/api
+  [[ -f "$T/glab/mr_view.json" ]] || jq -n --arg s "$HEAD_SHA" '{iid: 1, web_url: "https://gitlab.com/g/api/-/merge_requests/1",
+    state: "opened", draft: true, sha: $s, target_branch: "main", source_branch: "ai/EX-1-csv",
+    has_conflicts: false, detailed_merge_status: "mergeable"}' > "$T/glab/mr_view.json"
+  jq "$1" "$T/glab/mr_view.json" > "$T/glab/mr.tmp" && mv "$T/glab/mr.tmp" "$T/glab/mr_view.json"
+}
+
+_e2e_merge() {  # a person merges the change into main; prints the merge commit
+  echo csv > "$WS/repos/api/csv.txt"; commit_all "$WS/repos/api" "Merge CSV export" >/dev/null
+  git -C "$WS/repos/api" rev-parse HEAD
+}
+
+_e2e_front() {  # _e2e_front <pr url>: L1 → L2 → L3 → L4 → L5 approves $HEAD_SHA → human L8 hands over
+  assert_eq triage "$("$STEP" L1 sample | jq -r .label)"
+  assert_eq ready-for-agent "$(FAKE_RESULT='{"label":"ready-for-agent","summary":"Ready.","repo":"api","size":"S"}' \
+    _step L2 sample | jq -r .label)"
+  assert_eq planned "$(FAKE_RESULT='{"label":"planned","summary":"Design.","design":{"complexity":"low"}}' \
+    _step L3 sample | jq -r .label)"
+  assert_eq in-review "$(FAKE_RESULT="{\"label\":\"in-review\",\"summary\":\"PR.\",\"links\":{\"pr\":\"$1\"}}" \
+    _step L4 sample | jq -r .label)"
+  assert_eq approved "$(FAKE_RESULT="{\"label\":\"approved\",\"summary\":\"ok\",\"verdict\":{\"value\":\"approve\",\"sha\":\"$HEAD_SHA\",\"merge_risk\":\"two-way\"}}" \
+    _step L5 sample | jq -r .label)"
+  assert_eq awaiting-merge "$("$STEP" L8 sample | jq -r .label)"
+}
+
+_e2e_back() {  # _e2e_back <id>: the supervisor sees the merge; L7 → L9 → L10 deploys and verifies
+  "$SUP" sample >/dev/null
+  assert_eq merged "$("${A[@]}" get "$1" | jq -r .status)"
+  assert_eq ready-to-test "$(FAKE_RESULT='{"label":"ready-to-test","summary":"Nothing to harvest."}' \
+    _step L7 sample | jq -r .label)"
+  assert_eq ready-to-deploy "$("$STEP" L9 sample | jq -r .label)"
+  assert_eq "[\"$1\"]" "$("$STEP" L10 sample | jq -c .verified)"
+  assert_eq done "$("${A[@]}" get "$1" | jq -r .status)"
+}
+
+test_e2e_jira_gitlab() {
+  _e2e https://gitlab.com/g/api.git; _e2e_jira; fake_glab "$T/bin"
+  yq -i '.tracker.close = {} | .repos[0].pr = {"ready": "person"}' "$WS/.factory/repos.yaml"
+  sed -i -e 's/^| `designing` | `designing` | *|/| `designing` | `designing` | In Progress |/' \
+    -e 's/^| `in-review` | `in-review` | *|/| `in-review` | `in-review` | Validation |/' "$WS/.factory/labels.md"
+  _e2e_mr '.'
+  _e2e_front https://gitlab.com/g/api/-/merge_requests/1
+  assert_contains "$(cat "$T/glab.log")" "projects/g%2Fapi/merge_requests/1/notes"   # the verdict
+  local m; m="$(_e2e_merge)"
+  _e2e_mr ".state = \"merged\" | .merge_commit_sha = \"$m\""
+  _e2e_back EX-1
+  assert_eq "21 31" "$(grep 'POST /rest/api/2/issue/EX-1/transitions' "$JD/requests.log" \
+    | grep -o '"id": "[0-9]*"' | grep -o '[0-9][0-9]*' | paste -sd' ')"
+  assert_not_contains "$(cat "$T/glab.log")" "--ready"     # a person un-drafts
+  assert_not_contains "$(cat "$T/glab.log")" "mr merge"
+  assert_eq "done open" "$("${A[@]}" get EX-1 | jq -r '.status + " " + .state')"
+  assert_eq "Validation indeterminate" "$(jq -r '.[0].status + " " + .[0].category' "$JD/issues.json")"
+}
+
+test_e2e_jira_github() {
+  _e2e https://github.com/o/api.git; _e2e_jira; _e2e_gh_host
+  local pr=https://github.com/o/api/pull/1
+  jq -n --arg s "$HEAD_SHA" --arg u "$pr" '{number: 1, url: $u, state: "OPEN", isDraft: true, headRefOid: $s,
+    headRefName: "ai/EX-1-csv", baseRefName: "main", mergeable: "MERGEABLE", files: [], statusCheckRollup: [],
+    reviews: [], comments: []}' > "$T/pr.json"
+  jq -n --arg u "$pr" '[{url: $u, title: "CSV export", headRefName: "ai/EX-1-csv"},
+    {url: "https://github.com/o/api/pull/2", title: "Other", headRefName: "ai/EX-12-other"}]' > "$T/pr-list.json"
+  _e2e_front "$pr"
+  assert_contains "$(cat "$T/pr-comments.txt")" "factory:verdict value=approve sha=$HEAD_SHA"
+  # the ticket's PR is found on GitHub by its branch name, as for a PR a person opened
+  assert_eq "$pr" "$(python3 -I -c "import sys; sys.path.insert(0,'$FACTORY_ROOT/bin/lib'); from factory import worker
+w = worker.Worker('L5', 'sample'); print(' '.join(w.find_prs(w.tracker.get('EX-1'))))")"
+  assert_contains "$(cat "$T/gh.log")" "pr list -R o/api --search EX-1"
+  local m; m="$(_e2e_merge)"
+  jq --arg m "$m" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$T/pr.json" > "$T/pr2.json" && mv "$T/pr2.json" "$T/pr.json"
+  _e2e_back EX-1
+  assert_not_contains "$(cat "$JD/requests.log")" "/transitions"   # no mirror, and a person closes
+  assert_eq "done open" "$("${A[@]}" get EX-1 | jq -r '.status + " " + .state')"
+}
+
+test_e2e_github_gitlab() {
+  _e2e https://gitlab.com/g/api.git; fake_gh_issues "$T/bin"; fake_glab "$T/bin"
+  yq -i '.tracker = {"type": "github", "repo": "o/r"}' "$WS/.factory/repos.yaml"
+  echo '[{"number": 1, "title": "CSV export", "body": "Add CSV export.", "labels": []}]' > "$T/gh/issues.json"
+  A=("$FACTORY_ROOT/trackers/github/adapter" --workspace "$WS")
+  _e2e_mr '.'
+  _e2e_front https://gitlab.com/g/api/-/merge_requests/1
+  assert_contains "$(cat "$T/glab.log")" "mr update 1 -R g/api --ready"   # the factory un-drafts by default
+  assert_contains "$(cat "$T/glab.log")" "projects/g%2Fapi/merge_requests/1/notes"
+  local m; m="$(_e2e_merge)"
+  _e2e_mr ".state = \"merged\" | .merge_commit_sha = \"$m\""
+  _e2e_back 1
+  assert_not_contains "$(cat "$T/glab.log")" "mr merge"
+  assert_eq CLOSED "$(jq -r '.[0].state' "$T/gh/issues.json")"
 }

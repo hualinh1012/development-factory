@@ -4,12 +4,12 @@
   factory-step <step> <product> [--agent <a>] [--ticket <id>] [--mode local|automation]
       One pass: claim one ticket in the step's input status (all of them for L10), run it, hand on.
   factory-step claim <step> <product> [--ticket <id>]
-      Local conductor: claim one ticket and prepare its run (folder, result folder, skill, model).
-      Prints the run info; a sub-agent then does the step and writes result.json there.
+      By hand: claim one ticket and prepare its run (folder, result folder, skill, model).
+      Prints the run info; whoever does the step writes result.json there.
   factory-step complete <product> --run <id>
-      Local conductor: validate the sub-agent's result.json, set the label, report.
+      By hand: validate that result.json, set the label, report.
   factory-step release <product> --run <id> --reason <text>
-      Local conductor: give a claimed ticket back (counts as a failed attempt).
+      By hand: give a claimed ticket back (counts as a failed attempt).
 
 Exit codes: 0 done (including nothing to do), 3 claim lost, 1 error.
 """
@@ -19,7 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from factory import config, githost, worker, workdir  # noqa: E402
+from factory import config, githost, identity, worker, workdir  # noqa: E402
 from factory.trackers.base import TrackerError  # noqa: E402
 
 
@@ -34,6 +34,8 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
+    identity.apply()
+    identity.warn_unsigned()
     cmd = argv[0] if argv and argv[0] in ("claim", "complete", "release") else "run"
     rest = argv[1:] if cmd != "run" else argv
     p = argparse.ArgumentParser(prog="factory-step " + ("" if cmd == "run" else cmd))
@@ -62,6 +64,12 @@ def main(argv):
                     out = {"outcome": "nothing-to-do"}
                 else:
                     try:
+                        r = None
+                        if a.step == "L5":
+                            r, w.review_pr = w.before_review(t)
+                        if r:
+                            print(json.dumps(w.hand_on(t, r, w.sdef["input"][0]), indent=1))
+                            return 0
                         out = dict(w.prepare(t), outcome="claimed")
                         out["prompt"] = (f"Run factory step {a.step} for ticket {t['id']} of product {a.product}. "
                                          f"Start with: bin/factory-run --context-only --step {a.step} --ticket {t['id']} "
@@ -75,7 +83,8 @@ def main(argv):
             if not a.run:
                 p.error("--run is required")
             info = _claim_info(a.product, a.run)
-            w = worker.Worker(info["step"], a.product, a.agent, a.mode, a.run)
+            # a run claimed before the product was disabled may still finish
+            w = worker.Worker(info["step"], a.product, a.agent, a.mode, a.run, allow_disabled=True)
             t = w.tracker.get(info["ticket"])
             out = w.complete(t, info) if cmd == "complete" else w.fail(t, a.reason, info)
     except (config.ConfigError, TrackerError, worker.StepError) as e:

@@ -11,6 +11,9 @@ def load(ws):
     if t == "local":
         from .local import LocalTracker
         return LocalTracker(ws)
+    if t == "jira":
+        from .jira import JiraTracker
+        return JiraTracker(ws)
     if not t:
         raise ConfigError(f"{ws.path}/repos.yaml has no tracker.type (workspace contract v2)")
-    raise ConfigError(f"unsupported tracker type '{t}' (supported: github, local)")
+    raise ConfigError(f"unsupported tracker type '{t}' (supported: github, local, jira)")

@@ -18,21 +18,12 @@ import json
 import os
 import sys
 
-from . import config
+from . import config, identity
 from .trackers import base, load
 
 
-def find_workspace(start):
-    d = os.path.realpath(start)
-    while True:
-        if os.path.isfile(os.path.join(d, "repos.yaml")):
-            return d
-        if os.path.dirname(d) == d:
-            return None
-        d = os.path.dirname(d)
-
-
 def main(expected_type=None, argv=None):
+    identity.apply()
     p = argparse.ArgumentParser(prog="adapter", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--workspace")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -55,7 +46,7 @@ def main(expected_type=None, argv=None):
     sub.add_parser("ensure-labels")
     a = p.parse_args(argv)
 
-    wsdir = a.workspace or os.environ.get("FACTORY_WORKSPACE") or find_workspace(os.getcwd())
+    wsdir = a.workspace or os.environ.get("FACTORY_WORKSPACE") or config.find_workspace(os.getcwd())
     if not wsdir:
         print("no workspace: pass --workspace or run inside a product tree", file=sys.stderr)
         return 1
@@ -98,6 +89,8 @@ def main(expected_type=None, argv=None):
             out = {"ok": True}
         elif a.cmd == "ensure-labels":
             out = tr.ensure_labels()
+        for line in tr.mirror_log:   # best effort: reported, never an error
+            print(f"tracker: {line}", file=sys.stderr)
         print(json.dumps(out, indent=1))
         return code
     except (config.ConfigError, base.TrackerError, OSError) as e:

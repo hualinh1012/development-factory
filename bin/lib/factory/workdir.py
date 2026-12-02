@@ -26,15 +26,16 @@ def _fetch(repo, refspec):
             time.sleep(1)
 
 
-def resolve(repo, branch, pr_number=None):
-    """The commit a run starts from: the PR's head when `pr_number` is given, else the tip of `branch`.
+def resolve(repo, branch, pr_number=None, pr_ref=None):
+    """The commit a run starts from: the PR's head when `pr_number` is given (fetched from `pr_ref`, default
+    GitHub's `refs/pull/<n>/head`), else the tip of `branch`.
     Fails when origin can't be read; without an origin, the local branch (or HEAD) is used."""
     if not git(repo, "remote", "get-url", "origin", check=False):
         return git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", check=False) \
             or git(repo, "rev-parse", "HEAD")
     if pr_number:
         ref = f"refs/factory/pull/{pr_number}"
-        _fetch(repo, f"+refs/pull/{pr_number}/head:{ref}")
+        _fetch(repo, f"+{pr_ref or f'refs/pull/{pr_number}/head'}:{ref}")
         return git(repo, "rev-parse", ref)
     _fetch(repo, f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
     return git(repo, "rev-parse", f"refs/remotes/origin/{branch}")

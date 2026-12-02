@@ -40,7 +40,7 @@ test_steps_have_required_fields() {
 }
 
 test_skeleton_labels_doc_maps_all_statuses() {
-  local c; c="$(cat "$FACTORY_ROOT/templates/workspace-skeleton/docs/agents/triage-labels.md")"
+  local c; c="$(cat "$FACTORY_ROOT/templates/workspace-skeleton/.factory/labels.md")"
   local s; for s in $(_statuses); do assert_contains "$c" "| \`$s\` |"; done
   assert_contains "$(cat "$FACTORY_ROOT/contract/workspace-contract.md")" "factory-policy.yaml"
 }

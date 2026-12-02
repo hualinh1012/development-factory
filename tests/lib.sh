@@ -42,3 +42,6 @@ assert_not_contains() {
 assert_file() {
   [[ -e "$1" ]] || _fail "missing file $1"
 }
+
+# sed_i <script> <file>: in-place sed that works with BSD and GNU sed
+sed_i() { sed "$1" "$2" > "$2.sed" && cat "$2.sed" > "$2" && rm "$2.sed"; }

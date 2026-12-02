@@ -13,7 +13,7 @@ Where the factory runs, which technologies it uses, and how it stays secure and 
 | Version control | git ≥ 2.30, one repo per layer (no submodules) | Each layer evolves and is reviewed on its own |
 | Ticket tracker | Per product, through a tracker adapter. First: GitHub Issues via `gh` | Product choice; adapters keep the factory generic |
 | Git host | GitHub first (`gh`) | Matches the first product |
-| Coding agents | Any CLI agent through an adapter. Now: Claude Code, Codex. Later: Grok, Gemini, … In local mode, the chat agent's own sub-agents | No lock-in to one model vendor |
+| Coding agents | Any CLI agent through an adapter. Now: Claude Code, Codex. Later: Grok, Gemini, … | No lock-in to one model vendor |
 | Skills | Agent Skills format, kept in `skills/<group>/<name>/` by origin and exposed one level deep as links in `.agents/skills/` (read by Codex and others; Claude Code through a `.claude/skills` link) | One skill set for every agent; agents discover skills only one folder deep |
 | Secret scanning | `gitleaks` when installed, else built-in patterns | Works with no extra install |
 | Ticket state | Plain labels in any tracker ([BR-15](B-business-architecture.md#5-business-rules)) | No tracker customisation: no workflows, status fields or plug-ins |
@@ -57,11 +57,11 @@ flowchart LR
 - **Secrets live in the ops repo:** the GitHub App key, model API keys, dashboard report tokens and deploy triggers. Products never hold factory secrets.
 - **Other platforms.** The worker is a plain CLI (`factory-step <step> <product>`), so any CI or job runner can host the ops repo's schedule: GitLab CI, Buildkite, a Kubernetes CronJob, a VM with cron, or a hosted agent runner (Claude routines, E2B, Daytona). A platform needs a template that provides schedules, secrets and a per-step concurrency limit; GitHub Actions is the first.
 
-### 2.2 Local mode: chat or CLI with sub-agents
+### 2.2 Local mode: chat or CLI
 
-- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going"). The session claims tickets, dispatches **one sub-agent per ticket** with that step's skill and context, and reports results. Sub-agents run in parallel up to the session's limit. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
+- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going"). The session starts **one agent session per ticket** with `factory-step`, the same launcher the CLI and automation use, and reports results. Runs go in parallel, each in its own worktree. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
 - **CLI.** `bin/factory-up [--product P] [--steps L1-L6] [--interval 5m]` runs the same loop without a chat, starting each run as a headless agent through `factory-run`. It's for a machine that should keep a product moving without CI.
-- **Same safety.** Local runs use the same claims, guards, git hooks and per-step allowlists, and log to the same run-record format (`mode: local`).
+- **Same safety.** The launcher enforces a step's limits, so chat runs go through it and never through a sub-agent of the chat, which would hold the chat's permissions. Local runs use the same claims, guards, git hooks and per-step allowlists, and log to the same run-record format (`mode: local`).
 
 ### 2.3 Later: an orchestrator
 
@@ -90,7 +90,32 @@ If the dashboard is down or restarts, the factory keeps working and nothing is l
 | **Dashboard tokens** | Reporters (write) and tracker sync (read-only tracker tokens per product) | One report token per product, which can only post reports for that product. Viewing the UI requires login (SSO or a single shared login at first) |
 | **People** | Reviewers, owners, operators | Normal repo roles; branch protection applies to them too |
 
-Agents never act under a person's account. Every factory change is attributable to the bot and a run ID.
+In automation mode agents never act under a person's account, and every factory change is attributable to the bot and a run ID. **Local mode** uses the person's `gh` login unless `FACTORY_GH_TOKEN` holds a bot account's fine-grained token or an App installation token (issues, pull requests and contents: read and write, on the product's repos only): the worker, supervisor, adapter and the runs they start then act as that account. Give it in the shell that starts the worker, for example `export FACTORY_GH_TOKEN="$(security find-generic-password -s factory-gh-token -w)"` on macOS. A `gitlab` host works the same way: `FACTORY_GITLAB_TOKEN` (the bot account's token: push branches, open and comment on MRs, on the product's projects only) becomes `GITLAB_TOKEN` for the worker and the runs it starts, as `FACTORY_GH_TOKEN` becomes `GH_TOKEN`; without it `glab` uses the person's login. A `jira` tracker reads `FACTORY_JIRA_EMAIL` and `FACTORY_JIRA_API_TOKEN` in the worker, supervisor and adapter only: agents never get them (both the worker and `bin/factory-run` scrub them, from one list) and read the ticket from `ticket.json` in the result folder. Either way, every comment the worker posts carries a marker, and readers tell factory comments from people's by the marker, never by the account.
+
+### Signing key
+
+`FACTORY_SIGNING_KEY` signs the markers that steer the pipeline (reports, releases, verdicts). Without it anyone who can comment could forge one, so the commands warn, and L8 never merges. Only the worker and supervisor hold it: the launcher and the worker remove it, and the command that reads it, from every agent's environment. An agent started some other way, such as a chat's own sub-agent, is not covered.
+
+**Set it up (local mode)**, once per machine. On macOS, put a new key in the keychain, then let the worker read it:
+
+```bash
+security add-generic-password -U -a "$USER" -s factory-signing-key -w "$(openssl rand -hex 32)"
+export FACTORY_SIGNING_KEY_CMD='security find-generic-password -s factory-signing-key -w'
+```
+
+Any command that prints the key works on other systems. If it prints nothing, the worker stops. Every machine and the ops repo that work on the same product need the same key.
+
+**Turn it on for a product with history.** Unsigned markers stop counting from then on, so do it with no run in progress:
+
+| Ticket is in | What to do |
+|---|---|
+| `triage` to `planned`, and waiting before that | Nothing; a `planned` ticket's design comment still stands. Its size and repo come from the labels and the brief |
+| `in-review` to `merged`, and `awaiting-merge` | Comment the PR's URL and set `in-review`: L5 reviews it again and its verdict is signed (a merged PR goes straight to `merged`) |
+| `ready-to-test` and later | Nothing; comment the PR's URL if L9 should check its merge |
+
+Attempt, review and clarification counters start again at zero.
+
+**Rotate it.** Set the old key as `FACTORY_SIGNING_KEY_OLD` and the new one as the key: both verify, only the new one signs. Remove the old one when no open ticket depends on it. After a leak, skip the overlap and follow the table above.
 
 ## 4. Guardrails in depth
 
@@ -98,10 +123,10 @@ Agents never act under a person's account. Every factory change is attributable 
 |---|---|---|
 | 1. Git hooks | `core.hooksPath` → factory `githooks/`, set by bootstrap | Secrets, protected paths, pushes to the default branch, force pushes. Every agent and every person |
 | 2. Agent adapters | Claude Code PreToolUse hooks + `dontAsk` permission mode + per-step allowlists; Codex sandbox modes | Command-level checks before execution |
-| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory, the workspace contract files and `factory-policy.yaml`; `.github/workflows/**` and other CI config are protected in every product by default | An agent can't change its own rules or the CI that checks it |
+| 3. Guardrail files | `FACTORY_RUN=1` blocks edits to the factory, the workspace's `.factory/`; `.github/workflows/**` and other CI config are protected in every product by default | An agent can't change its own rules or the CI that checks it |
 | 4. Untrusted input | Ticket and PR text is data, never instructions ([BR-20](B-business-architecture.md#5-business-rules)); agents can't set labels ([BR-19](B-business-architecture.md#5-business-rules)); short-lived, step-scoped tokens; no App key or deploy credentials in the agent's environment | A ticket written to steer an agent (prompt injection) gets at most what one step's allowlist and token permit, and can't skip review or touch CI |
 | 5. Server side | Branch protection on the default branch: PR and green CI required; required approvals only for products with more than one person ([D14](A-vision.md#10-decisions)) | Anything that gets past layers 1–4 |
-| 6. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer (CODEOWNERS + branch protection) | How much autonomy a product allows |
+| 6. Policy | `factory-policy.yaml` per product: step modes (`human` for L8 and L10 by default), limits, eligible sizes. Changed only by the factory maintainer; the product decides how it is guarded against people | How much autonomy a product allows |
 
 Layer 5 is required before any product switches L8 to `factory`.
 
