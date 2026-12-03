@@ -536,7 +536,8 @@ class Worker:
             raise StepError(f"{field}: {e.strerror}") from e
 
     # ------------------------------------------------------------ hand on / fail
-    def hand_on(self, ticket, r, label_before, info=None):
+    def hand_on(self, ticket, r, label_before, info=None, marks=()):
+        """`marks`: extra worker markers for the report comment (never from the agent's result)."""
         tid = ticket["id"]
         lab, summary = r["label"], plain(r.get("summary", "")).strip()
         extra, notes = {}, []
@@ -607,11 +608,11 @@ class Worker:
         text, data = report.build(self.step, self.run, self.mode, r.get("outcome", "handed-on"), label_before, lab,
                                   summary, agent=self.agent if info else None, model=model,
                                   links=r.get("links"), created=created,
-                                  duration_s=int(time.time() - self.started), repo=repo, extra=extra)
-        if r.get("comment"):
-            # marked, so nobody's reader takes it for a person's answer
-            self.tracker.comment(tid, disclosed(r["comment"]) + "\n\n" + markers.fmt("note", step=self.step, run=self.run))
-        self.tracker.comment(tid, text)
+                                  duration_s=int(time.time() - self.started), repo=repo, extra=extra,
+                                  details=disclosed(r["comment"]) if r.get("comment") else None,
+                                  size=r.get("size") if self.step == "L2" else None)
+        self.tracker.comment(tid, text + "".join(m + "\n" for m in marks))   # one comment per run: the report carries the agent's text
+        self.tracker.drop_claims(tid, self.run)
         if lab in ("done", "wontfix"):
             self.tracker.close(tid, lab)
         else:
@@ -641,7 +642,7 @@ class Worker:
             r["reason"] = reason
             return r
         facts = self.run_facts(info)
-        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n, outcome=outcome,
+        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n, limit=self.max_attempts(), outcome=outcome,
                              model_name=facts.get("model_name"),
                              cost_usd=(facts.get("usage") or {}).get("cost_usd"))
         _, data = report.build(self.step, self.run, self.mode, outcome, None, inp, reason, agent=self.agent,
@@ -868,11 +869,10 @@ class Worker:
                 ids = ",".join(t["id"] for t in batch)
                 for t in batch:
                     if ok:
-                        self.tracker.comment(t["id"], markers.fmt("batch", id=bid, tickets=ids))
                         self.hand_on(t, {"label": "deployed", "outcome": "handed-on",
                                          "summary": f"Deployed in batch `{bid}` with "
                                                     f"{', '.join(self.tracker.ref(x['id']) for x in batch)}."},
-                                     "ready-to-deploy")
+                                     "ready-to-deploy", marks=[markers.fmt("batch", id=bid, tickets=ids)])
                         out["deployed"].append(t["id"])
                     else:
                         out["failed"].append(t["id"])
