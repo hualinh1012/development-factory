@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""factory-doctor: is this machine ready to run the factory on its enabled products?
+
+  factory-doctor [--product P]... [--agent claude|codex]... [--offline] [--json]
+
+Checks the tools, the agent CLIs, the signing key, the skill links and, for each product
+(default: every enabled one), its contract, its cloned repos and git hooks, its git host
+login and its tracker credentials. --offline skips the checks that call the git host or
+the tracker. Each check is ok, warn or fail, with the fix for anything not ok. Prints no
+secret. Exit 1 when any check fails.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from factory import catalog, config  # noqa: E402
+
+FACTORY = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+NEED = "see docs/architecture/D-technology-architecture.md#8-platform-support"
+
+
+def _run(cmd, env=None, timeout=60):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+def _version(text):
+    m = re.search(r"(\d+)\.(\d+)", text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+class Doctor:
+    def __init__(self, offline):
+        self.offline = offline
+        self.rows = []
+
+    def add(self, scope, check, status, detail="", fix=""):
+        self.rows.append({"scope": scope, "check": check, "status": status, "detail": detail, "fix": fix})
+
+    # ------------------------------------------------------------ machine
+    def tool(self, name, required, fix, minimum=None, must_match=None):
+        path = shutil.which(name)
+        if not path:
+            self.add("machine", name, "fail" if required else "warn", "not installed", fix)
+            return False
+        rc, out = _run([name, "--version"])
+        first = out.splitlines()[0] if out else ""
+        if must_match and not re.search(must_match, out):
+            self.add("machine", name, "fail" if required else "warn", f"wrong flavour: {first}", fix)
+            return False
+        if minimum and _version(out) < minimum:
+            self.add("machine", name, "fail" if required else "warn",
+                     f"{first} is older than {'.'.join(map(str, minimum))}", fix)
+            return False
+        self.add("machine", name, "ok", first)
+        return True
+
+    def agent(self, name):
+        prof = os.path.join(FACTORY, "adapters", name, "profile.sh")
+        if not os.path.isfile(prof):
+            known = sorted(d for d in os.listdir(os.path.join(FACTORY, "adapters"))
+                           if os.path.isfile(os.path.join(FACTORY, "adapters", d, "profile.sh")))
+            self.add("machine", f"agent {name}", "fail", "no adapter", f"one of: {', '.join(known)}")
+            return
+        rc, out = _run(["bash", "-c", 'source "$1"; agent_bin; agent_install_hint', "_", prof])
+        lines = out.splitlines()
+        binary, hint = (lines + ["", ""])[:2]
+        self.tool(binary, True, hint)
+
+    def signing_key(self):
+        if os.environ.get("FACTORY_SIGNING_KEY"):
+            self.add("machine", "signing key", "ok", "FACTORY_SIGNING_KEY is set")
+            return
+        cmd = os.environ.get("FACTORY_SIGNING_KEY_CMD")
+        fix = "store a key and export FACTORY_SIGNING_KEY_CMD (D §3, Signing key)"
+        if not cmd:
+            self.add("machine", "signing key", "warn", "none: verdicts are unsigned and L8 never merges", fix)
+            return
+        rc, out = _run(["bash", "-c", cmd])
+        if rc != 0 or not out:
+            self.add("machine", "signing key", "fail", "FACTORY_SIGNING_KEY_CMD prints no key", fix)
+        else:
+            self.add("machine", "signing key", "ok", "FACTORY_SIGNING_KEY_CMD prints a key")
+
+    def skill_links(self):
+        rc, out = _run([os.path.join(FACTORY, "bin", "link-skills"), "--check"])
+        self.add("machine", "skill links", "ok" if rc == 0 else "warn",
+                 "" if rc == 0 else (out.splitlines() or [""])[0], "" if rc == 0 else "bin/link-skills")
+
+    # ------------------------------------------------------------ product
+    def product(self, name):
+        scope = f"product {name}"
+        ws_path = os.path.join(config.products_dir(), name)
+        if not config.onboarded(ws_path):
+            self.add(scope, "onboarded", "fail", f"{ws_path} has no .factory/repos.yaml", "the product-onboard skill")
+            return set()
+        why = catalog.disabled_reason(name)
+        self.add(scope, "enabled", "warn" if why else "ok", why or "",
+                 f"bin/factory-catalog enable {name}" if why else "")
+        rc, out = _run(["bash", "-c", 'source "$1/bin/lib/contract.sh"; validate_workspace "$2"', "_", FACTORY, ws_path])
+        self.add(scope, "contract", "ok" if rc == 0 and not out else "fail", out.replace("\n", "; "),
+                 "" if rc == 0 and not out else "fix .factory/ (product-onboard skill, re-map)")
+        ws = config.Workspace(ws_path)
+        hosts = set()
+        hooks = os.path.join(FACTORY, "githooks")
+        for r in ws.repos_yaml.get("repos") or []:
+            rname = r.get("name")
+            try:
+                hosts.add(config.host_of_repo(r))
+            except config.ConfigError as e:
+                self.add(scope, f"repo {rname} host", "fail", str(e), "set host: in repos.yaml")
+            d = ws.repo_dir(rname)
+            if not os.path.isdir(os.path.join(d, ".git")) and not os.path.isfile(os.path.join(d, ".git")):
+                self.add(scope, f"repo {rname}", "fail", f"not cloned at {d}",
+                         "bin/bootstrap.sh <workspace-git-url>")
+                continue
+            _, hp = _run(["git", "-C", d, "config", "core.hooksPath"])
+            ok = hp and os.path.realpath(os.path.join(d, hp)) == os.path.realpath(hooks)
+            self.add(scope, f"repo {rname} hooks", "ok" if ok else "fail",
+                     "" if ok else f"core.hooksPath is {hp or 'unset'}",
+                     "" if ok else f"git -C {d} config core.hooksPath {hooks}")
+        t = ws.tracker_cfg.get("type")
+        if t == "github":
+            hosts.add("github")
+        if t == "jira":
+            miss = [v for v in ("FACTORY_JIRA_EMAIL", "FACTORY_JIRA_API_TOKEN") if not os.environ.get(v)]
+            self.add(scope, "jira credentials", "fail" if miss else "ok",
+                     f"missing {', '.join(miss)}" if miss else "both set",
+                     "export both in the shell that starts the worker (factory-get-ready skill)" if miss else "")
+        for h in sorted(hosts):
+            self.host_login(scope, h)
+        if not self.offline and t in ("github", "jira"):
+            adapter = os.path.join(FACTORY, "trackers", t, "adapter")
+            rc, out = _run([adapter, "--workspace", ws_path, "list", "--status", "triage", "--limit", "1"])
+            self.add(scope, f"{t} tracker", "ok" if rc == 0 else "fail",
+                     "reads the triage queue" if rc == 0 else (out.splitlines() or [""])[-1],
+                     "" if rc == 0 else "check the tracker credentials and site/project in repos.yaml")
+        return hosts
+
+    def host_login(self, scope, host):
+        var, cli = ("FACTORY_GH_TOKEN", "gh") if host == "github" else ("FACTORY_GITLAB_TOKEN", "glab")
+        if os.environ.get(var):
+            self.add(scope, f"{host} login", "ok", f"{var} is set (bot account)")
+            return
+        if not shutil.which(cli):
+            self.add(scope, f"{host} login", "fail", f"{cli} is not installed", f"install {cli}")
+            return
+        if self.offline:
+            self.add(scope, f"{host} login", "warn", "not checked (--offline)")
+            return
+        rc, _ = _run([cli, "auth", "status"])
+        self.add(scope, f"{host} login", "ok" if rc == 0 else "fail",
+                 f"{cli} is logged in (your own account)" if rc == 0 else f"{cli} is not logged in",
+                 "" if rc == 0 else f"{cli} auth login, or export {var} for a bot account")
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="factory-doctor", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--product", action="append", default=[])
+    p.add_argument("--agent", action="append", default=[])
+    p.add_argument("--offline", action="store_true")
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    d = Doctor(a.offline)
+
+    d.tool("git", True, "install git 2.30 or newer", minimum=(2, 30))
+    d.tool("python3", True, "install python 3.9 or newer", minimum=(3, 9))
+    d.tool("yq", True, "install mikefarah yq v4 (https://github.com/mikefarah/yq), not the python yq",
+           must_match=r"mikefarah|version v?4\.")
+    d.tool("jq", True, "install jq")
+    d.tool("gitleaks", False, "optional: install gitleaks for stronger secret scanning")
+    for ag in a.agent or [os.environ.get("FACTORY_AGENT") or "claude"]:
+        d.agent(ag)
+    d.signing_key()
+    d.skill_links()
+
+    products = a.product or config.product_names()
+    if not products:
+        d.add("machine", "products", "fail", "no enabled product (bin/factory-catalog list)",
+              "the product-onboard skill, or bin/factory-catalog enable <product>")
+    hosts = set()
+    for name in products:
+        try:
+            hosts |= d.product(name)
+        except config.ConfigError as e:
+            d.add(f"product {name}", "config", "fail", str(e), "")
+    if "github" in hosts:
+        d.tool("gh", True, "install the GitHub CLI: https://cli.github.com")
+    if "gitlab" in hosts:
+        d.tool("glab", True, "install the GitLab CLI: https://gitlab.com/gitlab-org/cli")
+
+    failed = any(r["status"] == "fail" for r in d.rows)
+    if a.json:
+        print(json.dumps({"ready": not failed, "checks": d.rows}, indent=1))
+    else:
+        for r in d.rows:
+            line = f"{r['status']:<5} {r['scope']:<28} {r['check']:<22} {r['detail']}"
+            print(line.rstrip())
+            if r["fix"] and r["status"] != "ok":
+                print(f"{'':<6}{'':<28} fix: {r['fix']}")
+        print("ready" if not failed else "not ready")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

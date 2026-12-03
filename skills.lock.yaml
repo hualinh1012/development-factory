@@ -137,7 +137,9 @@ skills:
     sources: []
   design:
     sources: []
-  factory:
+  factory-get-ready:
+    sources: []
+  factory-run:
     sources: []
   harvest:
     sources: []

@@ -56,6 +56,7 @@ This repo is the **factory layer**: the product-agnostic part of an AI software 
 | `bin/factory-catalog` | Which products the factory works on here (`products/catalog.yaml`, local and opt-in) |
 | `bin/factory-run` | Start any supported agent in a product repo with all three layers loaded |
 | `bin/factory-step`, `bin/factory-supervise`, `bin/factory-up` | The step worker, the supervisor, and local mode from a terminal |
+| `bin/factory-doctor` | Is this machine ready to run the factory on its enabled products |
 | `trackers/<type>/adapter` | The only code that talks to a ticket tracker |
 | `bin/factory-dashboard`, `dashboard/` | The factory dashboard |
 | `bin/factory-ops-render` | Automation-mode workflows for a factory ops repo |

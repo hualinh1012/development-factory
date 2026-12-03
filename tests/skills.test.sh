@@ -63,7 +63,7 @@ test_preamble_links_resolve() {
 
 test_factory_only_skills_in_lock_with_no_sources() {
   local s
-  for s in feedback sync-matt-pocock-skills intake design harvest merge verify-tests deploy factory; do
+  for s in feedback sync-matt-pocock-skills intake design harvest merge verify-tests deploy factory-run factory-get-ready; do
     assert_file "$SK/$s/SKILL.md"
     assert_eq 0 "$(yq ".skills.\"$s\".sources | length" "$FACTORY_ROOT/skills.lock.yaml")"
   done

@@ -112,8 +112,9 @@ SH
 }
 
 test_conductor_never_runs_steps_in_the_chat() {
-  local s; s="$(cat "$FACTORY_ROOT/skills/factory/factory/SKILL.md")"
-  assert_contains "$s" "Never do a step with a sub-agent of this chat"
+  local s; s="$(cat "$FACTORY_ROOT/skills/factory/factory-run/SKILL.md")"
+  assert_contains "$s" "Every step runs through \`bin/factory-step\`"
+  assert_contains "$s" "never does a step"
 }
 
 test_repo_commands_added() {

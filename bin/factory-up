@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # factory-up [--product P]... [--steps L1-L6|L1,L2,...] [--agent claude] [--interval 5m] [--once]
 #            [--max-per-step 5]
+# factory-up --product P --ticket ID [--steps ...] [--agent claude] [--max-passes 15]
 #
 # Local mode without a chat (D §2.2): keeps products moving from a terminal. Each round runs the
 # supervisor, then every selected step in pipeline order until its queue is empty (or
 # --max-per-step passes), each pass through bin/factory-step. Same claims, guards and reports
-# as automation mode. Products default to every contract-v2 workspace under products/.
+# as automation mode. Products default to every enabled contract-v2 workspace under products/.
+# With --ticket: one ticket end to end. After one supervisor pass, run the step whose queue the
+# ticket is in, again and again, until it waits on a person, is finished, or a step does nothing.
 set -euo pipefail
 FACTORY="$(cd "$(dirname "$0")/.." && pwd)"
 PRODUCTS_DIR="${FACTORY_PRODUCTS_DIR:-$FACTORY/products}"
 ORDER=(L1 L2 L3 L4 L5 L6 L8 L7 L9 L10)
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-PRODUCTS=() STEPS="L1-L10" AGENT="${FACTORY_AGENT:-claude}" INTERVAL=5m ONCE=0 MAX=5
+PRODUCTS=() STEPS="L1-L10" AGENT="${FACTORY_AGENT:-claude}" INTERVAL=5m ONCE=0 MAX=5 TICKET="" MAX_PASSES=15
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --product) PRODUCTS+=("$2"); shift 2 ;;
@@ -22,6 +25,8 @@ while [[ $# -gt 0 ]]; do
     --interval) INTERVAL="$2"; shift 2 ;;
     --max-per-step) MAX="$2"; shift 2 ;;
     --once) ONCE=1; shift ;;
+    --ticket) TICKET="$2"; shift 2 ;;
+    --max-passes) MAX_PASSES="$2"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "unknown option $1" >&2; usage 1 ;;
   esac
@@ -63,6 +68,35 @@ fi
 
 secs() { case "$1" in *m) echo $(( ${1%m} * 60 )) ;; *h) echo $(( ${1%h} * 3600 )) ;; *s) echo "${1%s}" ;; *) echo "$1" ;; esac; }
 
+# ticket_run: one ticket end to end (--ticket). One JSON line per pass, then a `stop` line.
+ticket_run() {
+  local p="${PRODUCTS[0]}" ws="$PRODUCTS_DIR/${PRODUCTS[0]}" steps_yaml="${FACTORY_STEPS_YAML:-$FACTORY/workflows/steps.yaml}"
+  local type adapter status="" kind step out n rc
+  type="$(yq '.tracker.type' "$(factory_file "$ws" repos.yaml)")"
+  adapter=("$FACTORY/trackers/$type/adapter" --workspace "$ws")
+  stop() { jq -nc --arg p "$p" --arg t "$TICKET" --arg s "$1" --arg w "$2" '{product: $p, ticket: $t, status: $s, stop: $w}'; }
+  "$FACTORY/bin/factory-supervise" "$p" | jq -c '{product, supervisor_actions: (.actions | length)}' || true
+  for ((n = 0; n < MAX_PASSES; n++)); do
+    status="$("${adapter[@]}" get "$TICKET" | jq -r '.status')" || { stop "" "cannot read the ticket"; return 1; }
+    kind="$(S="$status" yq '.statuses[strenv(S)].kind // ""' "$steps_yaml")"
+    case "$kind" in
+      final) stop "$status" "finished"; return 0 ;;
+      waiting) stop "$status" "waits on $(S="$status" yq '.statuses[strenv(S)].consumer' "$steps_yaml")"; return 0 ;;
+      working) stop "$status" "another run holds it"; return 0 ;;
+      queue) ;;
+      *) stop "$status" "unknown status"; return 1 ;;
+    esac
+    step="$(S="$status" yq '.statuses[strenv(S)].consumer' "$steps_yaml")"
+    [[ " ${RUN_STEPS[*]} " == *" $step "* ]] || { stop "$status" "$step is not in --steps $STEPS"; return 0; }
+    rc=0; out="$("$FACTORY/bin/factory-step" "$step" "$p" --ticket "$TICKET" --agent "$AGENT" --mode local)" || rc=$?
+    [[ $rc != 3 ]] || { stop "$status" "another run claimed it"; return 0; }
+    [[ $rc == 0 ]] || { stop "$status" "$step failed"; return 1; }
+    jq -c --arg p "$p" --arg s "$step" '{product: $p, step: $s, outcome, ticket, label, reason}' <<<"$out"
+    [[ "$(jq -r .outcome <<<"$out")" != nothing-to-do ]] || { stop "$status" "$step did nothing: $(jq -r '.reason // "not claimable"' <<<"$out")"; return 0; }
+  done
+  stop "$status" "--max-passes $MAX_PASSES reached"
+}
+
 round() {
   local p s i out
   for p in "${PRODUCTS[@]}"; do
@@ -77,6 +111,11 @@ round() {
     done
   done
 }
+
+if [[ -n "$TICKET" ]]; then
+  [[ ${#PRODUCTS[@]} -eq 1 ]] || { echo "--ticket needs exactly one --product" >&2; exit 1; }
+  ticket_run; exit $?
+fi
 
 while :; do
   round

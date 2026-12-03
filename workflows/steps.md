@@ -24,8 +24,10 @@ Every step may also hand on to `needs-human`. L7 runs after L8, on what shipped.
 | `bin/factory-step <step> <product> [--agent claude]` | One pass: claim one ticket (L10: the whole batch), run it, hand on, report |
 | `bin/factory-step claim\|complete\|release …` | The same pass split in three, for a run a person does by hand |
 | `bin/factory-supervise <product>` | Stale claims, labels left in transition, blocked tickets, answered questions, person-merged PRs, review cap |
-| `bin/factory-up [--steps L1-L6]` | Local mode from a terminal: supervisor plus steps in a loop |
-| `factory` skill | Local mode from a chat: the conductor |
+| `bin/factory-up [--steps L1-L6]` | Local mode from a terminal: supervisor plus steps in a loop; `--ticket <id>` takes one ticket end to end |
+| `bin/factory-doctor` | Is this machine ready: tools, agent CLIs, signing key, and each product's repos, hooks, git host login and tracker credentials |
+| `factory-run` skill | Local mode from a chat: the conductor |
+| `factory-get-ready` skill | Gets a machine ready to run the factory, as an interview with its owner |
 | `bin/factory-ops-render <ops-repo>` | Automation mode: one GitHub Actions workflow per step |
 | `bin/factory-dashboard` | The dashboard over every product |
 | `trackers/<type>/adapter` | The tracker adapter (`list`, `get`, `claim`, `release`, `set-status`, `comment`, `create`, `find`, `close`, `ensure-labels`) |
