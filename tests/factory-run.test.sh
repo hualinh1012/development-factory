@@ -97,6 +97,18 @@ SH
   assert_contains "$(cat "$T/claude.env")" "FACTORY_EDIT=true"
 }
 
+test_run_keeps_repo_hook_managers_from_replacing_the_factory_hooks() {
+  # An install in the run (`pnpm install` with a husky `prepare`) would point core.hooksPath at
+  # the repo's own hooks and switch the factory's commit guards off. HUSKY=0 stops it.
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+env > "$T/claude.env"
+SH
+  HUSKY=1 "$FR" --agent claude --step L4 --ticket 7 hold/api
+  assert_eq HUSKY=0 "$(grep '^HUSKY=' "$T/claude.env")"
+}
+
 test_run_started_from_a_chat_does_not_inherit_the_session() {
   _setup
   cat > "$T/bin/claude" <<SH
