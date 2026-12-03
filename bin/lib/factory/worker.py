@@ -272,9 +272,15 @@ class Worker:
 
     def claim_one(self, ticket_id=None):
         inp, wk = self.sdef["input"][0], self.sdef["working"][0]
-        cands = self.tracker.list(inp, limit=20)
-        if ticket_id:
-            cands = [t for t in cands if t["id"] == str(ticket_id)]
+        if ticket_id and inp != "none":
+            # Read a named ticket directly: a queue search can lag a label change (Jira's index)
+            # or stop at the limit. Intake (none) keeps the search, which applies the intake rule.
+            t = self.tracker.get(ticket_id)
+            cands = [t] if t.get("state", "open") == "open" and t["status"] == inp else []
+        else:
+            cands = self.tracker.list(inp, limit=20)
+            if ticket_id:
+                cands = [t for t in cands if t["id"] == str(ticket_id)]
         for t in cands:
             if self.tracker.claim(t["id"], inp, wk, self.step, self.run):
                 return self.tracker.get(t["id"])

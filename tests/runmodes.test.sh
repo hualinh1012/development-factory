@@ -105,6 +105,28 @@ test_ticket_new_goes_through_intake_then_triage() {
   assert_eq wontfix "$(_status "$id")"
 }
 
+test_ticket_is_claimed_even_when_the_queue_search_misses_it() {
+  # A tracker's search can lag a label change (Jira's index) or cut the queue short; a named
+  # ticket is read directly, so it is claimed anyway. Here it is the 21st in a 20-candidate list.
+  _setup
+  local i id
+  for i in $(seq 1 20); do "${A[@]}" set-status "$(_new "older $i")" triage >/dev/null; done
+  id="$(_new "CSV export")"
+  "${A[@]}" set-status "$id" triage >/dev/null
+  local out; out="$(FAKE_RESULT='{"label":"wontfix","summary":"no"}' "$UP" --product sample --ticket "$id" --steps L2)"
+  assert_contains "$out" '"stop":"finished"'
+  assert_eq wontfix "$(_status "$id")"
+}
+
+test_ticket_in_another_queue_is_not_claimed() {
+  _setup
+  local id; id="$(_new t)"
+  "${A[@]}" set-status "$id" ready-for-agent >/dev/null
+  local out; out="$("$FACTORY_ROOT/bin/factory-step" L2 sample --ticket "$id" --agent claude)"
+  assert_eq nothing-to-do "$(jq -r .outcome <<<"$out")"
+  assert_eq ready-for-agent "$(_status "$id")"
+}
+
 test_ticket_already_finished_runs_nothing() {
   _setup
   local id; id="$(_new t)"
