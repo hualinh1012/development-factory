@@ -84,6 +84,15 @@ test_single_repo_release_branch_guarded_with_branch() {
   ( cd "$d" && git switch -q -c feature && "$G/check-git-command" "git push -u origin feature" )
 }
 
+test_subtask_branch_contract() {
+  local d; d="$(mktmp)/site"; _single "$d"
+  source "$FACTORY_ROOT/bin/lib/contract.sh"
+  yq -i '.repos[0].subtask_branch = "parent"' "$d/.factory/repos.yaml"
+  assert_exit 0 validate_workspace "$d"
+  yq -i '.repos[0].subtask_branch = "epic"' "$d/.factory/repos.yaml"
+  assert_contains "$(validate_workspace "$d")" "subtask_branch 'epic' is not parent"
+}
+
 test_single_repo_release_branch_contract() {
   local d; d="$(mktmp)/site"; _single "$d"
   source "$FACTORY_ROOT/bin/lib/contract.sh"

@@ -41,6 +41,23 @@ def resolve(repo, branch, pr_number=None, pr_ref=None):
     return git(repo, "rev-parse", f"refs/remotes/origin/{branch}")
 
 
+def ensure_branch(repo, branch, start):
+    """Create `branch` from the tip of `start` when it does not exist yet: on origin, or locally when the
+    repo has no origin. A branch someone created meanwhile is kept as it is."""
+    if not git(repo, "remote", "get-url", "origin", check=False):
+        if not git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", check=False):
+            git(repo, "branch", branch, resolve(repo, start))
+        return
+    if git(repo, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"):
+        return
+    sha = resolve(repo, start)
+    try:
+        git(repo, "push", "-q", "origin", f"{sha}:refs/heads/{branch}")
+    except WorkdirError:
+        if not git(repo, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"):
+            raise
+
+
 def add(repo, path, sha):
     git(repo, "worktree", "prune")
     git(repo, "worktree", "add", "-q", "--detach", path, sha)

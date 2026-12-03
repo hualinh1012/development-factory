@@ -36,7 +36,7 @@ from .base import Tracker, TrackerError
 
 PROP = "factory"     # the comment property that holds a comment's factory markers
 
-LIST_FIELDS = ["summary", "labels", "status", "created", "updated"]
+LIST_FIELDS = ["summary", "labels", "status", "created", "updated", "parent"]
 PAGE = 100
 TRIES = 3
 MAX_WAIT = 30
@@ -147,7 +147,8 @@ class JiraTracker(Tracker):
         return {"id": i["key"], "title": f.get("summary") or "", "labels": list(f.get("labels") or []),
                 "state": "closed" if cat == "done" else "open",
                 "created_at": _iso(f.get("created")), "updated_at": _iso(f.get("updated")),
-                "body": unwrap(f.get("description")), "url": f"{self.site}/browse/{i['key']}"}
+                "body": unwrap(f.get("description")), "url": f"{self.site}/browse/{i['key']}",
+                "parent": (f.get("parent") or {}).get("key")}
 
     @staticmethod
     def _comment_obj(c):
@@ -184,7 +185,7 @@ class JiraTracker(Tracker):
         return [self._norm(i) for i in self._search(jql, LIST_FIELDS, 50)]
 
     def _get(self, tid):
-        i = self._req("GET", f"issue/{tid}", query={"fields": "summary,description,labels,status,created,updated"})
+        i = self._req("GET", f"issue/{tid}", query={"fields": "summary,description,labels,status,created,updated,parent"})
         t = self._norm(i)
         raw = []
         while True:   # the comment list, not the issue's comment field: only it expands properties

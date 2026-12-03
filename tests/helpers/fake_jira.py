@@ -104,6 +104,7 @@ def fields(i, want):
          "status": status_obj(i), "created": i.get("created", "2020-01-01T00:00:00.000+0000"),
          "updated": i.get("updated", "2020-01-01T00:00:00.000+0000"),
          "resolution": {"name": i["resolution"]} if i.get("resolution") else None,
+         "parent": {"key": i["parent"]} if i.get("parent") else None,
          "comment": {"comments": [comment_obj(c) for c in i.get("comments", [])], "startAt": 0,
                      "maxResults": 1048576, "total": len(i.get("comments", []))}}
     return {k: v for k, v in f.items() if not want or k in want}

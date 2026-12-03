@@ -57,6 +57,14 @@ test_jira_list_and_get() {
   assert_eq closed "$("${J[@]}" get EX-2 | jq -r .state)"
 }
 
+test_jira_reads_a_subtasks_parent() {
+  _jira
+  _jset '(.[] | select(.key == "EX-2")).parent = "EX-1"'
+  assert_eq EX-1 "$("${J[@]}" get EX-2 | jq -r .parent)"
+  assert_eq EX-1 "$("${J[@]}" list --status designing | jq -r '.[0].parent')"
+  assert_eq null "$("${J[@]}" get EX-1 | jq -r .parent)"
+}
+
 test_jira_claim_race() {
   _jira
   local i pids=()

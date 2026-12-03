@@ -326,6 +326,52 @@ _origin() {
   git -C "$r" switch -q -c leftover
 }
 
+test_subtask_works_on_its_parents_branch_created_from_branch() {
+  _setup; _origin
+  yq -i '.repos[0].subtask_branch = "parent"' "$WS/.factory/repos.yaml"
+  local parent id c; parent="$(_new epic)"; id="$(_new part)"
+  _ticket_json "$id" ".parent = \"$parent\""; _set "$id" planned
+  c="$("$STEP" claim L4 sample)"
+  assert_eq "$parent" "$(jq -r .base <<<"$c")"
+  assert_eq "$BASE_SHA" "$(git -C "$T/api.git" rev-parse "refs/heads/$parent")"
+  assert_eq "$BASE_SHA" "$(git -C "$(jq -r .folder <<<"$c")" rev-parse HEAD)"
+}
+
+test_subtask_reuses_an_existing_parent_branch() {
+  _setup; _origin
+  yq -i '.repos[0].subtask_branch = "parent"' "$WS/.factory/repos.yaml"
+  local parent id c; parent="$(_new epic)"; id="$(_new part)"
+  git -C "$T/other" push -q origin "$PR_SHA:refs/heads/$parent"
+  _ticket_json "$id" ".parent = \"$parent\""; _set "$id" planned
+  c="$("$STEP" claim L4 sample)"
+  assert_eq "$PR_SHA" "$(git -C "$(jq -r .folder <<<"$c")" rev-parse HEAD)"
+}
+
+test_subtask_branch_unset_or_no_parent_works_on_branch() {
+  _setup; _origin
+  local parent id c; parent="$(_new epic)"; id="$(_new part)"
+  _ticket_json "$id" ".parent = \"$parent\""; _set "$id" planned
+  c="$("$STEP" claim L4 sample)"
+  assert_eq main "$(jq -r .base <<<"$c")"
+  "$STEP" release sample --ticket "$id" --run "$(jq -r .run <<<"$c")" >/dev/null
+  yq -i '.repos[0].subtask_branch = "parent"' "$WS/.factory/repos.yaml"
+  local lone; lone="$(_new lone)"; _set "$lone" planned
+  c="$("$STEP" claim L4 sample --ticket "$lone")"
+  assert_eq main "$(jq -r .base <<<"$c")"
+  assert_eq "" "$(git -C "$T/api.git" branch --list "$parent")"
+}
+
+test_review_sends_a_subtask_pr_against_branch_to_a_person() {
+  _setup; _fake_gh
+  yq -i '.repos[0].subtask_branch = "parent"' "$WS/.factory/repos.yaml"
+  local parent id; parent="$(_new epic)"; id="$(_l8_ticket)"
+  _ticket_json "$id" ".parent = \"$parent\""; _set "$id" in-review
+  _pr_json ""; _edit_pr '.baseRefName = "main"'
+  local out; out="$("$STEP" L5 sample --agent claude)"
+  assert_eq needs-human "$(jq -r .label <<<"$out")"
+  assert_contains "$("${A[@]}" get "$id" | jq -r '.comments[-1].body')" "target \`$parent\`"
+}
+
 test_l9_tests_the_base_branch_in_a_clean_worktree() {
   _setup; _origin
   yq -i '.repos[0].commands.e2e = "test -f new.txt && echo dirt > README.md"' "$WS/.factory/repos.yaml"

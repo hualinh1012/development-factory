@@ -63,6 +63,8 @@ validate_workspace() {
     local pr_ready host
     pr_ready="$(yq ".repos[$i].pr.ready // \"\"" "$ry")"
     [[ -z "$pr_ready" || "$pr_ready" == factory || "$pr_ready" == person ]] || problems+=("invalid: repos[$i].pr.ready '$pr_ready' is not factory|person")
+    local sb; sb="$(yq ".repos[$i].subtask_branch // \"\"" "$ry")"
+    [[ -z "$sb" || "$sb" == parent ]] || problems+=("invalid: repos[$i].subtask_branch '$sb' is not parent")
     host="$(yq ".repos[$i].host // \"\"" "$ry")"
     [[ -z "$host" || "$host" == github || "$host" == gitlab ]] || problems+=("invalid: repos[$i].host '$host' is not github|gitlab")
     if [[ "$(yq ".repos[$i] | has(\"release_branch\")" "$ry")" == true ]]; then

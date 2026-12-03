@@ -114,6 +114,14 @@ class Worker:
         repo = self.repo_of(ticket)
         return not repo or self.ws.repo_pr_ready(repo) == "factory"
 
+    def base_of(self, ticket, repo):
+        """The branch a ticket's work targets: its parent's branch, named after the parent's id, when the
+        repo sets `subtask_branch: parent` and the ticket has a parent; else the repo's `branch`."""
+        r = self.ws.repo(repo or "") or {}
+        if r.get("subtask_branch") == "parent" and ticket.get("parent"):
+            return str(ticket["parent"])
+        return r.get("branch") or "main"
+
     def repo_of(self, ticket):
         for r in reversed(self.reports(ticket)):
             if r.get("repo") and self.ws.repo(r["repo"]):
@@ -209,7 +217,8 @@ class Worker:
         if not todo:
             return {"label": "merged", "outcome": "handed-on", "links": dict(links, pr=live[-1][0]),
                     "summary": "A person merged every PR of this ticket: " + ", ".join(u for u, _ in live) + "."}, None
-        base = (self.ws.repo(self.repo_of(ticket) or "") or {}).get("branch")
+        repo = self.repo_of(ticket)
+        base = self.base_of(ticket, repo) if self.ws.repo(repo or "") else None
         wrong = [f"{u} targets `{i['base']}`" for u, i in todo if base and i["base"] and i["base"] != base]
         if wrong:
             return {"label": "needs-human", "outcome": "to-human", "links": links,
@@ -371,7 +380,10 @@ class Worker:
         """The run's own worktree: the PR's head for L5 and L6, the base branch for the rest. Steps that
         read a PR also get its reviews, comments and inline threads as pr-review.json."""
         src = self.ws.repo_dir(info["repo"])
-        base = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
+        base = self.base_of(ticket, info["repo"])
+        branch = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
+        if base != branch:
+            workdir.ensure_branch(src, base, branch)
         url, pr, pr_url = None, None, None
         if self.step in ("L5", "L6", "L7"):
             url = self.review_pr or self.pr_of(ticket)
@@ -801,7 +813,7 @@ class Worker:
         if not cmd:
             return {"label": "ready-to-deploy", "outcome": "handed-on",
                     "summary": f"Repo {repo} defines no e2e or test command; nothing to run."}
-        src, base = self.ws.repo_dir(repo), r.get("branch") or "main"
+        src, base = self.ws.repo_dir(repo), self.base_of(ticket, repo)
         sha = workdir.resolve(src, base)
         at = f"{base}@{sha[:7]}"
         for pr in self.prs_of(ticket) or self.find_prs(ticket):
