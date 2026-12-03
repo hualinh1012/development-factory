@@ -14,6 +14,8 @@ _setup() {
     "${POLICY:-policy_version: 1}"
   make_repo "$WS/repos/api"
   git -C "$WS/repos/api" config core.hooksPath "$FACTORY_ROOT/githooks"
+  git -C "$WS/repos/api" config user.name test
+  git -C "$WS/repos/api" config user.email test@example.com
   fake_agent "$T/bin"
   export PATH="$T/bin:$PATH" FACTORY_GH_TOKEN=bot-token
   A=("$FACTORY_ROOT/trackers/local/adapter" --workspace "$WS")
@@ -40,6 +42,17 @@ test_doctor_fails_on_missing_hooks_and_names_the_fix() {
   assert_eq 1 "$rc"
   assert_contains "$out" "repo api hooks"
   assert_contains "$out" "config core.hooksPath $FACTORY_ROOT/githooks"
+}
+
+test_doctor_fails_without_a_git_identity_and_names_the_fix() {
+  _setup
+  git -C "$WS/repos/api" config --unset user.email
+  local out rc=0; out="$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$DOC" --offline)" || rc=$?
+  assert_eq 1 "$rc"
+  assert_contains "$out" "repo api git identity"
+  assert_contains "$out" "user.email unset"
+  assert_contains "$out" 'git config --global user.email'
+  assert_not_contains "$out" "user.name unset"
 }
 
 test_doctor_fails_on_uncloned_repo() {

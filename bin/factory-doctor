@@ -127,6 +127,11 @@ class Doctor:
             self.add(scope, f"repo {rname} hooks", "ok" if ok else "fail",
                      "" if ok else f"core.hooksPath is {hp or 'unset'}",
                      "" if ok else f"git -C {d} config core.hooksPath {hooks}")
+            # Runs commit with plain `git commit`; without a name and email git refuses it (L4, L6).
+            miss = [k for k in ("user.name", "user.email") if _run(["git", "-C", d, "config", k])[0] != 0]
+            self.add(scope, f"repo {rname} git identity", "fail" if miss else "ok",
+                     f"{' and '.join(miss)} unset, so runs cannot commit" if miss else "",
+                     " && ".join(f'git config --global {k} "<your {k[5:]}>"' for k in miss))
         t = ws.tracker_cfg.get("type")
         if t == "github":
             hosts.add("github")
