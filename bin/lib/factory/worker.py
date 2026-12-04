@@ -313,6 +313,15 @@ class Worker:
             if cycles >= self.ws.policy.limits["review_cycles"]:
                 return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
                                              "summary": f"Review loop cap reached ({cycles} fix cycles)."}, inp)
+        if self.step == "L3":
+            # an agent may only implement eligible sizes (BR-13): stop a larger ticket before a design run
+            size = self.tracker.size(ticket)
+            if size and size not in self.ws.policy.eligible_sizes:
+                return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
+                                             "summary": f"The ticket is size {size}; agents take only "
+                                                        f"{'/'.join(self.ws.policy.eligible_sizes)}. A person "
+                                                        f"implements it, re-sizes it, or splits it into smaller "
+                                                        f"tickets."}, inp)
         if self.step == "L5":
             try:
                 r, self.review_pr = self.before_review(ticket)
@@ -640,7 +649,7 @@ class Worker:
         self._runlog(tid, r.get("outcome", "handed-on"), lab, model=model, repo=repo)
         self._cleanup(info)
         return {"outcome": r.get("outcome", "handed-on"), "ticket": tid, "label": lab, "run": self.run,
-                "created": created}
+                "created": created, "summary": (r.get("summary") or "").strip().split("\n")[0]}
 
     def _needs_review(self, url):
         i = githost.for_url(url).pr_info(url)

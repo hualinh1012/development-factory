@@ -117,8 +117,14 @@ except config.ConfigError as e:
     while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
       < <(jq -r --arg h "$GIT_HOST" '.host_commands[$h][]?' <<<"$STEP_JSON")
   fi
+  # The repo's commands run through bin/factory-check <name>: one allowed command, because permission
+  # rules match each part of a chain (`a && b`) on its own, so a rule holding a whole chain never matches.
+  # A command with no shell operators is allowed as it is too.
+  REPO_CHECKS=""
   if [[ "$(jq -r '.repo_commands // false' <<<"$STEP_JSON")" == true && -n "$REPO" ]]; then
-    while IFS= read -r c; do [[ -n "$c" ]] && ALLOWED_COMMANDS+=("$c"); done \
+    REPO_CHECKS="$(yq ".repos[] | select(.name == \"$REPO\") | .commands // {} | keys | join(\", \")" "$REPOS_YAML")"
+    [[ -z "$REPO_CHECKS" ]] || ALLOWED_COMMANDS+=("$FACTORY/bin/factory-check")
+    while IFS= read -r c; do [[ -n "$c" && "$c" != *[\;\&\|\<\>\`\$]* ]] && ALLOWED_COMMANDS+=("$c"); done \
       < <(yq ".repos[] | select(.name == \"$REPO\") | .commands // {} | .[]" "$REPOS_YAML")
   fi
   TIMEOUT_S="${FACTORY_TIMEOUT_S:-$(( $(jq -r '.timeout_min' <<<"$STEP_JSON") * 60 ))}"
@@ -154,6 +160,15 @@ CTX="$TMP/context.md"
     echo "- Step: $STEP $(jq -r '.name' <<<"$STEP_JSON") · run \`$RUN\`${TICKET:+ · ticket $TICKET}${REPO:+ · repo $REPO}"
     echo "- Follow the step skill: $FACTORY/.agents/skills/$(jq -r '.skill' <<<"$STEP_JSON")/SKILL.md"
     echo "- Allowed commands: $(printf '%s; ' "${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}")"
+    [[ -z "${REPO_CHECKS:-}" ]] || echo "- The repo's checks ($REPO_CHECKS): run each as \`$FACTORY/bin/factory-check <name>\`, never the chain it stands for. With no name it lists them."
+    echo "- Shell: one allowed command per call. No \`\$(…)\`, backticks, or chains with commands not listed (a refused part refuses the whole call). A refusal is about that one call: run it again in an allowed form, and go on. Read and search with your file tools, not \`cat\`, \`sed\`, \`grep\`, \`ls\`."
+    [[ "$STEP_EDIT" != true ]] || echo "- Commit and PR text: write it to a file in the result folder, then \`git commit -F <file>\` and \`--body-file <file>\`. A PR says \`Refs #<ticket>\`, never \`Closes\`/\`Fixes\`/\`Resolves\`."
+    if [[ -n "$REPO" ]]; then
+      # the guard refuses edits to these during the run; a change that needs one is a person's work
+      PROTECTED="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from factory import config
+print(", ".join(config.Workspace(sys.argv[2]).protected_globs(sys.argv[3])))' "$FACTORY/bin/lib" "$WS" "$REPO" 2>/dev/null)" || PROTECTED=""
+      [[ -z "$PROTECTED" ]] || echo "- Protected paths (no run may edit them; work that needs one goes to a person): $PROTECTED"
+    fi
     echo "- Tracker: $TRACKER_TYPE"
     [[ -z "$GIT_HOST" ]] || echo "- Git host: $GIT_HOST"
     [[ -z "$REPO" ]] || echo "- PR ready: $(yq ".repos[] | select(.name == \"$REPO\") | .pr.ready // \"factory\"" "$REPOS_YAML")"
@@ -229,6 +244,8 @@ export FACTORY_RUN=1 FACTORY_ROOT="$FACTORY" FACTORY_EDIT="$STEP_EDIT" FACTORY_S
 # An install in the run must not point core.hooksPath at the repo's own hooks (husky's `prepare`),
 # which would switch the factory's commit guards off. factory-doctor checks the hooks path too.
 export HUSKY=0
+# bin/factory-check reads the repo's commands from here
+if [[ -n "${REPO_CHECKS:-}" ]]; then export FACTORY_REPOS_YAML="$REPOS_YAML" FACTORY_REPO="$REPO" FACTORY_REPO_DIR="$DIR"; fi
 # Secrets only the worker may hold never reach the agent (D §3). worker.SCRUB is the one list.
 SCRUB="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from factory import worker; print(" ".join(worker.SCRUB))' "$FACTORY/bin/lib")" \
   && [[ -n "$SCRUB" ]] || { echo "factory-run: could not read the secrets to scrub (bin/lib/factory/worker.py SCRUB)" >&2; exit 1; }

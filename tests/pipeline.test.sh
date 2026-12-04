@@ -138,6 +138,23 @@ test_l2_gates_size_and_generation() {
   assert_eq ready-for-human "$(_status "$id")"
 }
 
+test_l3_hands_a_larger_ticket_to_a_person_before_designing() {
+  _setup
+  local id out; id="$(_new t)"; "$STEP" L1 sample >/dev/null
+  FAKE_RESULT='{"label":"ready-for-agent","summary":"Ready.","repo":"api","size":"S"}' _step L2 sample >/dev/null
+  _ticket_json "$id" '.labels = [.labels[] | if . == "size:S" then "size:M" else . end]'   # a person re-sized it
+  out="$(FAKE_ARGV="$T/argv" FAKE_RESULT='{"label":"planned","summary":"x","design":{"complexity":"low"}}' _step L3 sample)"
+  assert_eq needs-human "$(_status "$id")"
+  [[ ! -f "$T/argv" ]] || _fail "an agent ran for a size M ticket"
+  assert_contains "$(jq -r .summary <<<"$out")" "size M"
+}
+
+test_step_output_carries_the_report_line() {
+  _setup
+  local id; id="$(_new t)"; "$STEP" L1 sample >/dev/null
+  assert_eq "Ready for the agent." "$(FAKE_RESULT='{"label":"ready-for-agent","summary":"Ready for the agent.\nMore detail.","repo":"api","size":"S"}' _step L2 sample | jq -r .summary)"
+}
+
 test_l2_clarification_cap() {
   _setup
   local id; id="$(_new t)"; local i

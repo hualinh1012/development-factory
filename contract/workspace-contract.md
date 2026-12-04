@@ -59,7 +59,7 @@ repos:                         # required; at least one
     subtask_branch: parent     # optional; a subtask's PRs target its parent's branch instead (see below)
     owns: [billing, public-api]  # optional; areas this repo owns, used by triage to route tickets
     protected: ["internal/auth/**"]  # optional; repo-relative globs agents may not edit
-    commands:                  # optional; commands step runs may execute in this repo
+    commands:                  # optional; checks step runs may execute here, as `bin/factory-check <name>` (chains are fine)
       test: "go test ./..."
       lint: "golangci-lint run"
       e2e: "make test-integration"   # v2: run by L9 after merge (else `test`)
