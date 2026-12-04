@@ -136,7 +136,7 @@ The verify step is what makes scaling safe. Automation mode may run several work
 | L3 Pickup + technical design | `design` (new; builds on `codebase-design` and the workspace architecture docs) | agent | yes | ticket comments, repo (read only), workspace docs |
 | L4 Implement | `implement` + `tdd` + `pr` | agent | yes | git, repo commands, gh pr create |
 | L5 PR + review | `code-review` | agent | yes | gh pr review (posts the factory verdict on the head commit) |
-| L6 Fix comments | `feedback` | agent | yes | git, repo commands |
+| L6 Fix comments | `feedback` | agent | yes | git, repo commands, gh pr edit --body-file (PR description only) |
 | L8 Merge | `merge` (new) | script | yes | gh pr merge (only here, only under `factory` policy) |
 | L7 Feedback + tech debt | `harvest` (new) | agent | yes | gh pr view; follow-ups listed in its result |
 | L9 Automated tests | `verify-tests` (new) | script + agent to write failure tickets | yes | repo `e2e` commands, CI status |
