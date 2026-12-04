@@ -175,3 +175,10 @@ test_reopened_goes_back_to_triage() {
   _json "$id" '.state="open" | .updated_at="2026-01-01T00:00:00Z"'
   "$SUP" sample >/dev/null; assert_eq triage "$(_status "$id")"
 }
+
+test_reopened_wontfix_stays_parked() {
+  _setup; local id; id="$(_new)"; _set "$id" in-review; _close "$id" not_planned
+  "$SUP" sample >/dev/null; assert_eq wontfix "$(_status "$id")"
+  _json "$id" '.state="open" | .updated_at="2026-01-01T00:00:00Z"'
+  "$SUP" sample >/dev/null; assert_eq wontfix "$(_status "$id")"
+}
