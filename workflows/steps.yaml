@@ -18,7 +18,8 @@
 #   max_parallel    workers per product at once in automation mode
 #   batch           the step claims every ticket in its input status in one pass (L10)
 #   commands        command prefixes an agent run may execute (adapters turn this into an allowlist)
-#   repo_commands   also allow the target repo's `commands` from repos.yaml
+#   repo_commands   also allow the target repo's `commands` from repos.yaml, run as `bin/factory-check <name>`
+#                   (a command with no shell operators is also allowed as it is)
 #   token           GitHub App installation-token permissions for automation mode (D §3)
 #   on_human        status a claimed ticket moves to when the product's mode for the step is human
 
@@ -135,7 +136,7 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git status", "git diff", "git log", "git add", "git commit", "git switch -c", "git push -u origin"]
+    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git add", "git mv", "git rm", "git commit", "git switch -c", "git push -u origin"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
     host_commands: {github: ["gh pr create", "gh pr view"], gitlab: ["glab mr create --draft", "glab mr view"]}
   L5:
@@ -154,9 +155,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: read, pull_requests: write}
-    commands: ["git diff", "git log", "git fetch"]
+    commands: ["git rev-parse --show-toplevel", "git diff", "git log", "git fetch"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
-    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr review --comment", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr review", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L6:
     name: Fix comments
     input: [changes-requested]
@@ -173,9 +174,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git commit", "git push"]
+    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git mv", "git rm", "git commit", "git push"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
-    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L8:
     name: Merge
     input: [approved]

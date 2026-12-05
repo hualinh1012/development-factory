@@ -5,7 +5,7 @@
 - returns `needs-info` tickets to `triage` when someone answers after L2's question,
 - sets `merged` when a person merged an `awaiting-merge` PR, and sends the ticket back when that PR
   went stale (conflicts, failed checks, new commits since the verdict, closed),
-- gives a ticket a person closed its final status, and sends a reopened one back to triage,
+- gives a ticket a person closed its final status, and sends a reopened `done` one back to triage,
 - enforces the review-loop cap on tickets waiting in `changes-requested`,
 and reports every action on the ticket and to the dashboard."""
 import sys
@@ -152,9 +152,10 @@ class Supervisor:
                 self._act(full, "awaiting-merge", r["label"], why, links=r["links"])
 
     def closed_by_people(self):
-        """A ticket a person closed leaves the pipeline: `done` or `wontfix`, by how it was closed. One they
-        reopened goes back to triage, unless a person closes the product's tickets (`close: {}`): then an open
-        `done`/`wontfix` ticket is the normal case."""
+        """A ticket a person closed leaves the pipeline: `done` or `wontfix`, by how it was closed. A `done` one
+        they reopened goes back to triage, unless a person closes the product's tickets (`close: {}`): then an
+        open `done` ticket is the normal case. A `wontfix` ticket stays parked, open or closed: only a person
+        brings it back, by setting `triage`."""
         for t in self.tracker.list_closed():
             want = "wontfix" if t.get("close_reason") in ("not_planned", "duplicate", "wontfix") else "done"
             present = self.tracker.factory_statuses(t)
@@ -162,7 +163,7 @@ class Supervisor:
                 continue
             self._act(t, "/".join(present), want, f"A person closed this ticket; it leaves the pipeline as `{want}`.")
         for t in self.tracker.list_all() if self.tracker.closes else []:
-            if t.get("status") in ("done", "wontfix") and _age_min(t.get("updated_at")) > self.grace:
+            if t.get("status") == "done" and _age_min(t.get("updated_at")) > self.grace:
                 self._act(t, t["status"], "triage", "The ticket was reopened; back to triage.")
 
     def review_cap(self):

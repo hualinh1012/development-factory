@@ -20,7 +20,7 @@ Size labels: `XS`, `S`, `M`, `L` (set by the worker from L2's result).
 - **Runs never wait for a person.** A step that needs one sets a waiting status and ends; the person's change (or the supervisor noticing it) starts the next run.
 - **Only a ready PR waits for a merge.** L8, and the supervisor while a PR waits in `awaiting-merge`, send it back: conflicts or failed checks → `changes-requested`, new commits since L5's verdict → `in-review`, closed without merging → `needs-human`.
 - **A person may do the work.** Take a `ready-for-human` ticket (or any other), open PRs against the repo's `branch`, and set `in-review`. The factory finds PRs linked to the ticket, saying `Refs #n`, or named in a comment on it, in the product's own repos. It reviews each open one; when all are merged already, the ticket goes to `merged` without a verdict. A missing PR, a wrong base, or changes on protected paths come back as `needs-human`.
-- **Closing a ticket takes it out.** The supervisor sets `done` (closed as completed) or `wontfix` (not planned), and a run in progress loses its claim. A reopened ticket goes back to `triage`. PRs say `Refs`, not `Closes`, so that merging doesn't close the ticket before L7–L10.
+- **Closing a ticket takes it out.** The supervisor sets `done` (closed as completed) or `wontfix` (not planned), and a run in progress loses its claim. A reopened `done` ticket goes back to `triage`; a `wontfix` one stays parked, open or closed, until a person sets `triage`. PRs say `Refs`, not `Closes`, so that merging doesn't close the ticket before L7–L10.
 - **Every run reports** as a comment on the ticket.
 
 ## Transitions

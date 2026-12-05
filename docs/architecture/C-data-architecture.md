@@ -124,18 +124,17 @@ models:                          # optional; override the factory's model tier p
 
 ## 4. Markers in tickets and PRs
 
-The factory records its own bookkeeping as HTML comments in ticket and PR comments, so people don't see them but every run can read them back. Format: `<!-- factory:<kind> key=value … -->`.
+The factory records its own bookkeeping as markers that people don't see but every run can read back. Format: `<!-- factory:<kind> key=value … -->`. On GitHub and GitLab a marker is an HTML comment in the comment body. Jira shows HTML comments as text, so its tracker moves a comment's markers into the comment's `factory` property and puts them back at the end of the body when it reads, so every reader parses them the same way. Markers in a ticket's body (`origin`, `fingerprint`) stay in the body on every tracker.
 
 | Marker | Where | Written by | Purpose |
 |---|---|---|---|
-| `claim step= run= at=` | Ticket | Step worker | Claim protocol |
+| `claim step= run= at=` | Ticket | Step worker | Claim protocol. The run deletes its claim comment once its report or release is posted |
 | `release step= run= reason=` | Ticket | Worker, supervisor | Undo a claim |
 | `origin ticket= step= generation=` | Ticket body | L7, L9, L10 | Where a factory-made ticket came from (BR-10) |
 | `fingerprint value=` | Ticket body | L7, L9, L10 | Duplicate detection (BR-11) |
 | `design complexity= open_points=` | Ticket | L3 | The technical plan and design L4 follows: approach, modules and interfaces touched, test strategy, risks. `complexity` (`low`, `medium`, `high`) and `open_points` choose L4's model tier |
-| `batch id= tickets=` | Tickets in a deploy | L10 | Which tickets went out together |
+| `batch id= tickets=` | Tickets in a deploy, in the report comment | L10 | Which tickets went out together |
 | `report {json}` | Ticket | Step worker | The step report: the record of every run ([§6](#6-step-report)) |
-| `note step= run=` | Ticket | Step worker, on a result's `comment` | Marks it as the factory's, so it is never taken for a person's answer |
 | `verdict value= sha= risk= run=` | PR | Step worker, from L5's result | L5's verdict on one head commit, and whether the change is a two-way door; L8 merges only on a signed `approve` for the current head ([BR-8](B-business-architecture.md#5-business-rules)) |
 
 **Counting.** Loop counts come from the worker's own markers, never from markers an agent writes: failed attempts are `release` markers since the ticket was last handed on, review cycles are L6 `report`s that set `in-review`, clarification rounds are L2 `report`s that set `needs-info` ([limits](../../workflows/limits.md)). L3's design (`complexity`, `open_points`) and blockers (`blocked_by`) travel in its `report`.
@@ -162,17 +161,35 @@ The machine that runs a step also appends one JSON line to `runs/<date>.jsonl`, 
 
 ## 6. Step report
 
-After every run the step worker writes one **report comment** on the ticket. That comment is the record. It has a readable part for people and a hidden marker with the data:
+After every run the step worker writes one **report comment** on the ticket: one comment per run. That comment is the record. It has a readable part, written for people and laid out the same way every time so an agent can read it too, and a hidden marker with the data:
 
 ```markdown
-**L4 Implement** · handed on to **L5 PR + review** (`in-review`)
+✅ **L4 Implement** · handed on
+**Status:** `planned` → `in-review` · **Next:** L5 PR + review (the factory)
+**Repo:** example-api · **Run:** `r-7f3a` · claude sonnet · 13 min 32 s · $0.42
+
+#### Summary
 Implemented the CSV export with 6 tests; opened PR #57.
+
+#### Links
+- **PR:** https://…/pull/57
 <!-- factory:report {"v":1,"run":"r-7f3a","mode":"automation","step":"L4","agent":"claude",
   "model":"tier:medium","model_name":"sonnet","usage":{"cost_usd":0.42,"input_tokens":81000,"output_tokens":5200},
   "outcome":"handed-on","label_before":"planned","label_after":"in-review",
   "next":"L5","links":{"pr":"https://…/pull/57"},"created_tickets":[],"duration_s":812,
   "ts":"2026-11-28T10:13:32Z"} -->
 ```
+
+**Layout.** Three header lines, then `####` sections, each only when it has something to say:
+- **Headline:** an icon, the step, and the outcome in plain words: ✅ handed on, 🙋 needs a person, ⏸️ blocked, 🏁 ticket done, 🚫 closed as won't fix.
+- **Status** (`before` → `after`) and **Next**: the step that picks the ticket up, or who must act.
+- **Repo**, **Size** (from L2), and **Run**: run id, agent and model, duration, cost.
+- **Summary:** the result's `summary`.
+- **Action needed:** what a person must do, when the ticket lands in a status that waits for one.
+- **Details:** the result's `comment` (a brief, a design, questions) under the AI disclaimer; its headings are demoted under this section.
+- **Links:** the result's links, and the tickets the run created or found already filed.
+
+The comment is written in Markdown; the Jira tracker converts it to wiki markup. A failed attempt leaves a shorter comment holding its `release` marker: ⚠️ the step, which attempt of how many failed, the run id, and a **Reason** section.
 
 The worker then sends the same data, plus `product`, `ticket` and `ticket_title`, to the dashboard as a live update.
 

@@ -12,7 +12,7 @@ factory closes `done`/`wontfix` tickets (`closes`).
 import hashlib
 from datetime import datetime, timezone
 
-from .. import markers
+from .. import markers, report
 
 LOST = 3
 
@@ -203,7 +203,7 @@ class Tracker:
         t = self.get(tid)
         if t.get("state", "open") != "open" or t["in_transition"] or t["status"] != frm:
             return False
-        cid = self._comment(tid, markers.fmt("claim", step=step, run=run, at=now_iso()))
+        cid = self._comment(tid, report.claim_text(step, run) + markers.fmt("claim", step=step, run=run, at=now_iso()))
         cur = self._get(tid).get("labels", [])
         if self.ws.labels[to] not in cur:
             self._add(tid, self.ws.labels[to])
@@ -223,13 +223,25 @@ class Tracker:
             self._mirror_safe(tid, to)
         return won
 
-    def release(self, tid, to, step, run, reason, attempt=None, **facts):
+    def release(self, tid, to, step, run, reason, attempt=None, limit=None, **facts):
         """Undo a claim. `facts` (model_name, cost_usd) are recorded so a failed run still counts."""
         tid = str(tid)
-        self._comment(tid, f"Run `{run}` of {step} released this ticket: {reason}\n"
+        self._comment(tid, report.release_text(step, run, reason, attempt, limit)
                       + markers.fmt("release", step=step, run=run, to=to, reason=reason, attempt=attempt,
                                     at=now_iso(), **facts))
+        self.drop_claims(tid, run)
         self.set_status(tid, to)
+
+    def drop_claims(self, tid, run):
+        """Delete the claim comments of a run that has ended (its report or release is posted, so the
+        claim protocol no longer reads them). Best effort: a claim left behind is only noise."""
+        try:
+            for c in self._get(str(tid)).get("comments", []):
+                ms = markers.parse(c.get("body", ""))
+                if ms and all(m.kind == "claim" and m.get("run") == run for m in ms):
+                    self._delete_comment(str(tid), c["id"])
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---- tickets
     def find(self, fingerprint):

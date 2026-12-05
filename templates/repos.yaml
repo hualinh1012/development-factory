@@ -22,6 +22,7 @@ repos:
     # pr: {ready: person}        # optional: who un-drafts factory PRs: factory (default) | person
     branch: main                 # factory PRs target this branch
     # release_branch: main       # optional: deploy from here; then branch is e.g. develop
+    # subtask_branch: parent     # optional: a subtask's PRs target its parent's branch (named after the parent's id)
     owns: [api]
     protected: []
     commands:

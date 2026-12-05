@@ -1,6 +1,6 @@
 L2: gh issue view; gh issue list; gh search issues; git log; git show;
 L3: gh issue view; gh issue list; git log; git show; git diff; git grep;
-L4: git status; git diff; git log; git add; git commit; git switch -c; git push -u origin; gh pr create; gh pr view; gh issue view; go test ./...;
-L5: git diff; git log; git fetch; gh pr view; gh pr diff; gh pr checks; gh pr review --comment; gh pr comment; gh issue view; go test ./...;
-L6: git status; git diff; git log; git fetch; git switch; git merge; git add; git commit; git push; gh pr view; gh pr diff; gh pr checks; gh pr comment; gh issue view; go test ./...;
+L4: git rev-parse --show-toplevel; git status; git diff; git log; git fetch; git add; git mv; git rm; git commit; git switch -c; git push -u origin; gh pr create; gh pr view; gh issue view; <factory>/bin/factory-check; go test ./...;
+L5: git rev-parse --show-toplevel; git diff; git log; git fetch; gh pr view; gh pr diff; gh pr checks; gh pr review; gh pr comment; gh issue view; <factory>/bin/factory-check; go test ./...;
+L6: git rev-parse --show-toplevel; git status; git diff; git log; git fetch; git switch; git merge; git add; git mv; git rm; git commit; git push; gh pr view; gh pr diff; gh pr checks; gh pr comment; gh pr edit; gh issue view; <factory>/bin/factory-check; go test ./...;
 L7: gh pr view; gh pr diff; gh issue view; gh issue list; git log; git show;

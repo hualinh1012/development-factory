@@ -57,6 +57,14 @@ test_jira_list_and_get() {
   assert_eq closed "$("${J[@]}" get EX-2 | jq -r .state)"
 }
 
+test_jira_reads_a_subtasks_parent() {
+  _jira
+  _jset '(.[] | select(.key == "EX-2")).parent = "EX-1"'
+  assert_eq EX-1 "$("${J[@]}" get EX-2 | jq -r .parent)"
+  assert_eq EX-1 "$("${J[@]}" list --status designing | jq -r '.[0].parent')"
+  assert_eq null "$("${J[@]}" get EX-1 | jq -r .parent)"
+}
+
 test_jira_claim_race() {
   _jira
   local i pids=()
@@ -83,29 +91,35 @@ m = markers.in_comments(t['comments'], 'release')
 print(m[-1].trusted(), m[-1]['to'])")"
 }
 
-test_jira_noformat_unwrap() {
+test_jira_markers_live_in_a_comment_property() {
   _jira
   export FACTORY_SIGNING_KEY=k
-  # written wrapped (WRAP_MARKERS on) → stored inside {noformat}, read back unwrapped and trusted
+  # Markdown becomes wiki markup; markers leave the body for the hidden `factory` property
   local out; out="$(_jira_py "
 from factory import markers
-from factory.trackers import jira
-jira.WRAP_MARKERS = True
-tr.comment('EX-1', 'hello\n' + markers.fmt('release', step='L1', run='r-1', to='triage'))
+tr.comment('EX-1', '**hello** \x60x\x60\n' + markers.fmt('release', step='L1', run='r-1', to='triage'))
 c = tr.get('EX-1')['comments'][-1]
-print(c['body'].count('noformat'), markers.parse(c['body'])[0].trusted())")"
-  assert_eq "0 True" "$out"
-  assert_contains "$(cat "$JD/issues.json")" '{noformat}\n<!-- factory:release'
-  # stored wrapped, read with WRAP_MARKERS off (the default) → still unwrapped; unwrapped bodies unchanged
-  out="$(_jira_py "
+print(c['body'].splitlines()[0], markers.parse(c['body'])[0].trusted())")"
+  assert_eq "*hello* {{x}} True" "$out"
+  local stored; stored="$(jq -c '.[0].comments[-1]' "$JD/issues.json")"
+  assert_eq '*hello* {{x}}' "$(jq -r .body <<<"$stored")"
+  assert_contains "$(jq -r '.properties[0].value.markers[0]' <<<"$stored")" '<!-- factory:release'
+  # a markers-only comment still gets a body (Jira refuses an empty one)
+  _jira_py "from factory import markers; tr.comment('EX-1', markers.fmt('batch', id='b-1', tickets='EX-1'))" >/dev/null
+  assert_eq '_(factory bookkeeping)_' "$(jq -r '.[0].comments[-1].body' "$JD/issues.json")"
+}
+
+test_jira_reads_markers_written_in_the_body() {
+  _jira
+  export FACTORY_SIGNING_KEY=k
+  # comments from before the property: markers in the body, some inside {noformat}
+  local m; m="$(_jira_py "from factory import markers; print(markers.fmt('release', step='L1', run='r-1', to='triage'))")"
+  jq --arg m "$m" '.[0].comments = [{"id":"1","body":("hello\n{noformat}\n" + $m + "\n{noformat}")},
+                                    {"id":"2","body":("plain " + $m)}]' "$JD/issues.json" > "$T/i" && mv "$T/i" "$JD/issues.json"
+  assert_eq "0 True True" "$(_jira_py "
 from factory import markers
-from factory.trackers import jira
-assert jira.WRAP_MARKERS is False
-tr.comment('EX-1', 'plain <!-- factory:claim step=L1 run=r-2 -->')
 cs = tr.get('EX-1')['comments']
-print(cs[0]['body'].count('noformat'), markers.parse(cs[0]['body'])[0].trusted(), cs[1]['body'])")"
-  assert_eq "0 True plain <!-- factory:claim step=L1 run=r-2 -->" "$out"
-  assert_contains "$(cat "$JD/issues.json")" '"plain <!-- factory:claim'
+print(cs[0]['body'].count('noformat'), *[markers.parse(c['body'])[0].trusted() for c in cs])")"
 }
 
 test_jira_intake_anded() {
@@ -246,4 +260,39 @@ print(*(n in worker.SCRUB for n in ('FACTORY_JIRA_EMAIL', 'FACTORY_JIRA_API_TOKE
 from factory import identity
 identity.apply()
 print(os.environ.get('GITLAB_TOKEN'), os.environ.get('FACTORY_GITLAB_TOKEN', '-'))")"
+}
+
+test_markdown_to_wiki() {
+  local out; out="$(python3 -I -c "
+import sys; sys.path.insert(0, '$FACTORY_ROOT/bin/lib')
+from factory import wiki
+print(wiki.convert('''#### Brief
+**Why:** see \`a/{b}.js\` and [doc](https://x.y/a_b) [sic]
+1. one
+   - nested *it*
+2. two
+> quote
+
+| a | b |
+|---|---|
+| 1 | 2 |
+\`\`\`
+**raw** {x}
+\`\`\`
+<!-- factory:note step=L2 -->'''))")"
+  assert_eq 'h4. Brief
+*Why:* see {{a/\{b\}.js}} and [doc|https://x.y/a_b] \[sic]
+# one
+#* nested _it_
+# two
+{quote}
+quote
+{quote}
+
+||a||b||
+|1|2|
+{code}
+**raw** {x}
+{code}
+<!-- factory:note step=L2 -->' "$out"
 }

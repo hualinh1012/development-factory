@@ -97,6 +97,18 @@ SH
   assert_contains "$(cat "$T/claude.env")" "FACTORY_EDIT=true"
 }
 
+test_run_keeps_repo_hook_managers_from_replacing_the_factory_hooks() {
+  # An install in the run (`pnpm install` with a husky `prepare`) would point core.hooksPath at
+  # the repo's own hooks and switch the factory's commit guards off. HUSKY=0 stops it.
+  _setup
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+env > "$T/claude.env"
+SH
+  HUSKY=1 "$FR" --agent claude --step L4 --ticket 7 hold/api
+  assert_eq HUSKY=0 "$(grep '^HUSKY=' "$T/claude.env")"
+}
+
 test_run_started_from_a_chat_does_not_inherit_the_session() {
   _setup
   cat > "$T/bin/claude" <<SH
@@ -112,8 +124,9 @@ SH
 }
 
 test_conductor_never_runs_steps_in_the_chat() {
-  local s; s="$(cat "$FACTORY_ROOT/skills/factory/factory/SKILL.md")"
-  assert_contains "$s" "Never do a step with a sub-agent of this chat"
+  local s; s="$(cat "$FACTORY_ROOT/skills/factory/factory-run/SKILL.md")"
+  assert_contains "$s" "Every step runs through \`bin/factory-step\`"
+  assert_contains "$s" "never does a step"
 }
 
 test_repo_commands_added() {
@@ -121,7 +134,42 @@ test_repo_commands_added() {
   "$FR" --agent claude --step L4 --ticket 7 hold/api
   local tools; tools="$(_argv claude | grep -A1 -- '--allowedTools' | tail -1)"
   assert_contains "$tools" "Bash(go test ./...:*)"
+  assert_contains "$tools" "Bash($FACTORY_ROOT/bin/factory-check:*)"
+  assert_contains "$tools" "Bash(git fetch:*)"
   assert_contains "$tools" "Edit"
+}
+
+test_chained_repo_commands_run_through_factory_check() {
+  # permission rules match each part of a chain on its own, so a rule holding `a && b` never matches
+  _setup
+  yq -i '.repos[0].commands = {"lint": "npm ci && npm run lint", "test": "go test ./..."}' "$WS/.factory/repos.yaml"
+  cat > "$T/bin/claude" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$T/claude.argv"
+env > "$T/claude.env"
+SH
+  FACTORY_KEEP_CTX=1 "$FR" --agent claude --step L4 --ticket 7 hold/api
+  local tools ctx; tools="$(_argv claude | grep -A1 -- '--allowedTools' | tail -1)"
+  assert_not_contains "$tools" "npm ci"
+  assert_contains "$tools" "Bash($FACTORY_ROOT/bin/factory-check:*)"
+  ctx="$(cat "$(_argv claude | grep -A1 -- '--append-system-prompt-file' | tail -1)")"
+  assert_contains "$ctx" "The repo's checks (lint, test)"
+  assert_contains "$ctx" "git commit -F"
+  assert_contains "$ctx" "Protected paths"
+  assert_contains "$ctx" ".github/workflows/**"
+  # factory-check runs the named chain, from repos.yaml only, in the run's folder
+  grep -q '^FACTORY_REPO=api$' "$T/claude.env" || _fail "FACTORY_REPO not passed to the agent"
+  local out rc=0
+  out="$(env -i PATH="$PATH" FACTORY_REPOS_YAML="$WS/.factory/repos.yaml" FACTORY_REPO=api FACTORY_REPO_DIR="$WS/repos/api" \
+    "$FACTORY_ROOT/bin/factory-check" 2>&1)"
+  assert_eq "lint"$'\n'"test" "$out"
+  yq -i '.repos[0].commands.lint = "echo one && pwd"' "$WS/.factory/repos.yaml"
+  out="$(FACTORY_REPOS_YAML="$WS/.factory/repos.yaml" FACTORY_REPO=api FACTORY_REPO_DIR="$WS/repos/api" \
+    "$FACTORY_ROOT/bin/factory-check" lint 2>/dev/null)"
+  assert_eq "one"$'\n'"$WS/repos/api" "$out"
+  FACTORY_REPOS_YAML="$WS/.factory/repos.yaml" FACTORY_REPO=api FACTORY_REPO_DIR="$WS/repos/api" \
+    "$FACTORY_ROOT/bin/factory-check" "rm -rf /" >/dev/null 2>&1 || rc=$?
+  assert_eq 2 "$rc"
 }
 
 test_codex_readonly_for_review() {
@@ -188,7 +236,7 @@ test_run_allowlist_github_unchanged() {
   for s in L2 L3 L4 L5 L6 L7; do
     want="$(grep "^$s: " "$FACTORY_ROOT/tests/helpers/golden/allowlist-github.txt" | sed "s/^$s: //" | tr ';' '\n' | sed 's/^ *//' | grep . | sort)"
     got="$(FACTORY_WORK_DIR="$T/work" "$FR" --context-only --step "$s" --ticket 7 --run "r-$s" hold/api \
-      | sed -n 's/^- Allowed commands: //p' | tr ';' '\n' | sed 's/^ *//' | grep . | sort)"
+      | sed -n 's/^- Allowed commands: //p' | sed "s#$FACTORY_ROOT#<factory>#g" | tr ';' '\n' | sed 's/^ *//' | grep . | sort)"
     assert_eq "$want" "$got"
   done
 }

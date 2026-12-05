@@ -7,6 +7,8 @@
 | `agent_bin` | The CLI binary name |
 | `agent_install_hint` | One line telling a human how to install it |
 | `agent_build_args <interactive\|headless>` | Appends the agent's arguments to the `AGENT_ARGS` array |
+| `agent_auth_check` (optional) | Exits 0 when the CLI is signed in; `bin/factory-doctor` fails without it, since a signed-out agent makes every step run exit with no result |
+| `agent_login_hint` (optional) | One line telling a human how to sign the agent in |
 
 `factory-run` provides these variables: `FACTORY`, `WS` (workspace root), `DIR` (working folder), `CTX` (a markdown file listing the three layers, contract docs and skills folder, plus the step, ticket, allowlist and result folder for step runs), `TMP`, `MODEL` (from `--model`, or this adapter's `models.yaml` for the run's tier), `PROMPT`, `STEP_JSON`, `STEP_EDIT` (`true`/`false`), `RESULT_DIR` and `ALLOWED_COMMANDS[]`.
 

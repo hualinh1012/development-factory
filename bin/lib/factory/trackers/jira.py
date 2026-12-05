@@ -1,4 +1,4 @@
-"""Jira Cloud through REST v2 (plain-string bodies, so markers round-trip unchanged; v3 uses ADF).
+"""Jira Cloud through REST v2 (wiki-markup string bodies; v3 uses ADF).
 Labels are the factory's state (BR-15). A product may opt in to the factory *writing* the issue's
 workflow status as a mirror of the factory status (the labels doc's third column), which the factory
 never reads back. Ticket ids are issue keys (`EX-123`).
@@ -13,6 +13,12 @@ repos.yaml:
     close: {done: Done, wontfix: "Won't Do"} # optional: transition or target status names; unset or {}
                                              #   = a person closes, the factory only labels
 
+Comments: the factory writes Markdown; this tracker converts it to wiki markup and moves the factory
+markers out of the body into the comment's `factory` property, where people never see them (checked by
+tests/manual/jira-property-roundtrip.py). Reads put them back at the end of the body, so callers parse
+markers the same way on every tracker. Comments written before this, with markers in the body (some
+wrapped in {noformat}), read unchanged.
+
 Credentials: FACTORY_JIRA_EMAIL and FACTORY_JIRA_API_TOKEN (basic auth). Agents never get them.
 """
 import base64
@@ -25,13 +31,12 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from .. import wiki
 from .base import Tracker, TrackerError
 
-# Wrap each factory marker in {noformat} when writing, in case Jira's renderer alters marker text.
-# Reads always unwrap, so flipping this later is safe. Decided by tests/manual/jira-marker-roundtrip.py.
-WRAP_MARKERS = False
+PROP = "factory"     # the comment property that holds a comment's factory markers
 
-LIST_FIELDS = ["summary", "labels", "status", "created", "updated"]
+LIST_FIELDS = ["summary", "labels", "status", "created", "updated", "parent"]
 PAGE = 100
 TRIES = 3
 MAX_WAIT = 30
@@ -41,8 +46,11 @@ _MARKER = re.compile(r"<!--\s*factory:.*?-->", re.S)
 _WRAPPED = re.compile(r"\{noformat\}\r?\n(<!--\s*factory:.*?-->)\r?\n\{noformat\}", re.S)
 
 
-def wrap(text):
-    return _MARKER.sub(lambda m: "{noformat}\n" + m.group(0) + "\n{noformat}", text) if WRAP_MARKERS else text
+def split(text):
+    """(wiki body without markers, [markers]). A comment needs a body, so a markers-only one gets a line."""
+    found = _MARKER.findall(text or "")
+    body = wiki.convert(_MARKER.sub("", text or "").strip())
+    return body or "_(factory bookkeeping)_", found
 
 
 def unwrap(text):
@@ -139,7 +147,18 @@ class JiraTracker(Tracker):
         return {"id": i["key"], "title": f.get("summary") or "", "labels": list(f.get("labels") or []),
                 "state": "closed" if cat == "done" else "open",
                 "created_at": _iso(f.get("created")), "updated_at": _iso(f.get("updated")),
-                "body": unwrap(f.get("description")), "url": f"{self.site}/browse/{i['key']}"}
+                "body": unwrap(f.get("description")), "url": f"{self.site}/browse/{i['key']}",
+                "parent": (f.get("parent") or {}).get("key")}
+
+    @staticmethod
+    def _comment_obj(c):
+        props = {p.get("key"): p.get("value") for p in c.get("properties") or []}
+        found = [m for m in (props.get(PROP) or {}).get("markers") or [] if isinstance(m, str)]
+        body = unwrap(c.get("body") or "")
+        if found:
+            body = body.rstrip() + "\n" + "\n".join(found)
+        return {"id": str(c["id"]), "body": body, "author": (c.get("author") or {}).get("displayName", ""),
+                "created_at": _iso(c.get("created"))}
 
     # ---- primitives
     def _list_open(self, label=None, limit=500, extra=None):
@@ -166,19 +185,16 @@ class JiraTracker(Tracker):
         return [self._norm(i) for i in self._search(jql, LIST_FIELDS, 50)]
 
     def _get(self, tid):
-        i = self._req("GET", f"issue/{tid}",
-                      query={"fields": "summary,description,labels,status,created,updated,comment"})
+        i = self._req("GET", f"issue/{tid}", query={"fields": "summary,description,labels,status,created,updated,parent"})
         t = self._norm(i)
-        page = (i.get("fields") or {}).get("comment") or {}
-        raw = list(page.get("comments") or [])
-        while len(raw) < page.get("total", 0):
-            page = self._req("GET", f"issue/{tid}/comment", query={"startAt": len(raw), "maxResults": PAGE})
-            if not page.get("comments"):
+        raw = []
+        while True:   # the comment list, not the issue's comment field: only it expands properties
+            page = self._req("GET", f"issue/{tid}/comment",
+                             query={"startAt": len(raw), "maxResults": PAGE, "expand": "properties"}) or {}
+            raw += page.get("comments") or []
+            if not page.get("comments") or len(raw) >= page.get("total", 0):
                 break
-            raw += page["comments"]
-        t["comments"] = [{"id": str(c["id"]), "body": unwrap(c.get("body") or ""),
-                          "author": (c.get("author") or {}).get("displayName", ""),
-                          "created_at": _iso(c.get("created"))} for c in raw]
+        t["comments"] = [self._comment_obj(c) for c in raw]
         return t
 
     def _add_label(self, tid, label):
@@ -188,14 +204,18 @@ class JiraTracker(Tracker):
         self._req("PUT", f"issue/{tid}", {"update": {"labels": [{"remove": label}]}})
 
     def _comment(self, tid, body):
-        return str(self._req("POST", f"issue/{tid}/comment", {"body": wrap(body)})["id"])
+        text, found = split(body)
+        req = {"body": text}
+        if found:
+            req["properties"] = [{"key": PROP, "value": {"v": 1, "markers": found}}]
+        return str(self._req("POST", f"issue/{tid}/comment", req)["id"])
 
     def _delete_comment(self, tid, cid):
         self._req("DELETE", f"issue/{tid}/comment/{cid}")
 
     def _create(self, title, body, labels):
         r = self._req("POST", "issue", {"fields": {
-            "project": {"key": self.project}, "summary": title, "description": wrap(body),
+            "project": {"key": self.project}, "summary": title, "description": wiki.convert(body),
             "labels": list(labels), "issuetype": {"name": self.issue_type}}})
         return r["key"]
 

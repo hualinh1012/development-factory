@@ -56,9 +56,10 @@ repos:                         # required; at least one
     path: .                    # optional; only "." : this repo is the workspace itself (single-repo product)
     branch: main               # required; the branch factory PRs target and L8 merges into
     release_branch: main       # optional; the branch the product deploys from, reached only by PRs from `branch` (see below)
+    subtask_branch: parent     # optional; a subtask's PRs target its parent's branch instead (see below)
     owns: [billing, public-api]  # optional; areas this repo owns, used by triage to route tickets
     protected: ["internal/auth/**"]  # optional; repo-relative globs agents may not edit
-    commands:                  # optional; commands step runs may execute in this repo
+    commands:                  # optional; checks step runs may execute here, as `bin/factory-check <name>` (chains are fine)
       test: "go test ./..."
       lint: "golangci-lint run"
       e2e: "make test-integration"   # v2: run by L9 after merge (else `test`)
@@ -69,6 +70,8 @@ Globs: `**` matches any number of path segments (including none), `*` matches wi
 ## Branches
 
 `branch` is where the factory works: L4 branches from it and opens its PRs against it, L8 merges into it, and L9 tests it. Keep the factory's checkout of each repo on `branch`.
+
+A repo that sets `subtask_branch: parent` collects a parent ticket's subtasks on one branch, named after the parent's id (for example `TFH-12`). For a ticket with a parent, that branch takes the place of `branch` above: L4 branches from it, its PRs target it, L5 checks they do, L8 merges into it and L9 tests it. The worker creates it from the tip of `branch` the first time a subtask needs it. A person merges it into `branch`. Tickets without a parent still use `branch`. Only trackers that know parents fill it in (Jira subtasks).
 
 A product that deploys in batches sets `release_branch` too (for example `branch: develop`, `release_branch: main`). A person merges `branch` into `release_branch` with a merge commit and deploys from there; `deploy.verify` checks the release branch. Nothing else lands on `release_branch`, so there are no release or hotfix branches and no merge back. The guards refuse a direct push to `branch`, `release_branch` and the remote's default branch.
 

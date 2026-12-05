@@ -24,8 +24,10 @@ Every step may also hand on to `needs-human`. L7 runs after L8, on what shipped.
 | `bin/factory-step <step> <product> [--agent claude]` | One pass: claim one ticket (L10: the whole batch), run it, hand on, report |
 | `bin/factory-step claim\|complete\|release …` | The same pass split in three, for a run a person does by hand |
 | `bin/factory-supervise <product>` | Stale claims, labels left in transition, blocked tickets, answered questions, person-merged PRs, review cap |
-| `bin/factory-up [--steps L1-L6]` | Local mode from a terminal: supervisor plus steps in a loop |
-| `factory` skill | Local mode from a chat: the conductor |
+| `bin/factory-up [--steps L1-L6]` | Local mode from a terminal: supervisor plus steps in a loop; `--ticket <id>` takes one ticket end to end |
+| `bin/factory-doctor` | Is this machine ready: tools, agent CLIs, signing key, and each product's repos, hooks, git host login and tracker credentials |
+| `factory-run` skill | Local mode from a chat: the conductor |
+| `factory-get-ready` skill | Gets a machine ready to run the factory, as an interview with its owner |
 | `bin/factory-ops-render <ops-repo>` | Automation mode: one GitHub Actions workflow per step |
 | `bin/factory-dashboard` | The dashboard over every product |
 | `trackers/<type>/adapter` | The tracker adapter (`list`, `get`, `claim`, `release`, `set-status`, `comment`, `create`, `find`, `close`, `ensure-labels`) |
@@ -38,7 +40,7 @@ A product enters the factory through five skills run with a person in a chat, in
 
 ## Result JSON
 
-An agent run ends by writing `result.json` in its result folder (the run context names it). The worker validates it, then posts the run's ticket comment, creates the tickets, sets the label and posts the report. Agents never set labels themselves, and L2 and L3 never post on the ticket: what they write for people goes in `comment`.
+An agent run ends by writing `result.json` in its result folder (the run context names it). The worker validates it, then creates the tickets, posts the run's one report comment (with the result's `comment` in it), deletes the run's claim comment and sets the label. Agents never set labels themselves, and L2 and L3 never post on the ticket: what they write for people goes in `comment`.
 
 ```json
 {"label": "in-review",
@@ -54,7 +56,7 @@ An agent run ends by writing `result.json` in its result folder (the run context
 | `label` | always | One of the step's outputs, or `needs-human` |
 | `summary` | always | For people: one to three sentences, under 600 characters; or a `summary.md` beside it. Never quote secrets |
 | `outcome` | no | `handed-on` (default) or `to-human` |
-| `comment`, `comment_file` | L2 `needs-info` | Markdown the worker posts on the ticket before the report, under its own AI disclaimer: L2's brief or triage notes, L3's design. Required for L2 `needs-info`: the reporter's questions |
+| `comment`, `comment_file` | L2 `needs-info` | Markdown the worker puts in the run's report comment, under a `Details` heading and its own AI disclaimer: L2's brief or triage notes, L3's design. Required for L2 `needs-info`: the reporter's questions |
 | `links` | L4 | `pr` is required to leave L4. L5 reviews the PR its run context names, and the worker records it |
 | `repo`, `size` | L2 `ready-for-agent` | Target repo from `repos.yaml`; `XS`, `S`, `M` or `L`. The worker sets the size label and downgrades to `ready-for-human` when the size isn't eligible or the ticket is above the generation limit |
 | `design` | L3 `planned` | `{"complexity": "low\|medium\|high", "open_points": n}`; picks L4's model tier |
@@ -66,7 +68,7 @@ Files named in a result (`comment_file`, `body_file`) are paths inside the resul
 
 ## Markers
 
-The worker records its bookkeeping as hidden comments: `claim`, `release`, `report` (the record of every run), `note` (on a result's `comment`), `verdict` (on the PR), `batch`, and `origin` and `fingerprint` in the body of tickets it creates. With `FACTORY_SIGNING_KEY` set, the markers that steer the pipeline carry an HMAC signature; the worker and supervisor ignore unsigned ones, and L8 never merges without the key. Formats are in [data architecture §4](../docs/architecture/C-data-architecture.md#4-markers-in-tickets-and-prs).
+The worker records its bookkeeping as hidden markers: `claim` (deleted when the run ends), `release`, `report` (the record of every run, and the run's only comment), `verdict` (on the PR), `batch`, and `origin` and `fingerprint` in the body of tickets it creates. With `FACTORY_SIGNING_KEY` set, the markers that steer the pipeline carry an HMAC signature; the worker and supervisor ignore unsigned ones, and L8 never merges without the key. Formats are in [data architecture §4](../docs/architecture/C-data-architecture.md#4-markers-in-tickets-and-prs).
 
 ## Model tiers
 

@@ -16,7 +16,7 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 
 1. **Load.** Read the ticket, its triage brief, every comment, and the workspace's `.factory/AGENTS.md` and `AGENTS.md`. Note the target repo.
 2. **Blockers.** List tickets this one depends on (native links, `Blocked by` lines, the brief's order for split work). Any still open → result `blocked` with `blocked_by` (their ids) and a summary of what waits on what. Stop.
-3. **Explore** the target repo read-only: the modules the change touches, their tests, their callers. Stop exploring when you can name every file the change edits.
+3. **Explore** the target repo read-only: the modules the change touches, their tests, their callers. Stop exploring when you can name every file the change edits. Check each against the **Protected paths** in your run context (the factory's CI defaults and the repo's `protected` globs): no agent run may edit them.
 4. **Design.** Put the design in the result's `comment` (or a file in the result folder named in `comment_file`), headed `## Technical design`; the worker posts it on the ticket. It has:
    - **Approach**, and the alternatives you rejected with one reason each
    - **Modules and interfaces** touched (file paths)
@@ -29,4 +29,4 @@ Read [the factory preamble](../../../skills/_shared/factory-preamble.md) first. 
 6. **Result:**
    - `planned` with `design: {"complexity": "low|medium|high", "open_points": <n>}` when L4 can implement it as written.
    - `needs-human` when an open point needs a product owner's decision; the comment's open points are the questions.
-   - `needs-human` also when the change turns out larger than `S` or needs a `protected` path, saying so.
+   - `needs-human` also when the change turns out larger than `S` or needs a protected path, saying so. When only part of it needs a protected path, list the rest as a follow-up ticket an agent can take, and the protected part for a person. (The worker already hands a ticket sized above the eligible sizes to a person before this run starts.)

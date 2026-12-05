@@ -59,8 +59,8 @@ flowchart LR
 
 ### 2.2 Local mode: chat or CLI
 
-- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going"). The session starts **one agent session per ticket** with `factory-step`, the same launcher the CLI and automation use, and reports results. Runs go in parallel, each in its own worktree. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
-- **CLI.** `bin/factory-up [--product P] [--steps L1-L6] [--interval 5m]` runs the same loop without a chat, starting each run as a headless agent through `factory-run`. It's for a machine that should keep a product moving without CI.
+- **Chat.** A person opens a Claude Code or Codex session in the factory and uses the `factory-run` conductor skill ("show the pipeline", "run L2 for product X", "run everything once", "keep going", "run ticket 42 end to end"). The session starts **one agent session per ticket** with `factory-step`, the same launcher the CLI and automation use, and reports results. Runs go in parallel, each in its own worktree. The person can answer `needs-info` or `needs-human` questions in the same chat; the conductor writes the questions and answers to the ticket, so automation mode sees the same conversation.
+- **CLI.** `bin/factory-up [--product P] [--steps L1-L6] [--interval 5m]` runs the same loop without a chat (`--ticket <id>` takes one ticket end to end), starting each run as a headless agent through `factory-run`. It's for a machine that should keep a product moving without CI.
 - **Same safety.** The launcher enforces a step's limits, so chat runs go through it and never through a sub-agent of the chat, which would hold the chat's permissions. Local runs use the same claims, guards, git hooks and per-step allowlists, and log to the same run-record format (`mode: local`).
 
 ### 2.3 Later: an orchestrator
@@ -155,4 +155,4 @@ The factory doesn't deploy by itself. It calls the product's own deploy, verify 
 
 - Runners: Linux (CI) and macOS (local).
 - Windows: through WSL.
-- Requirements: bash, git, python3 ≥ 3.9, yq v4, jq, gh, and the agent CLIs to be used.
+- Requirements: bash, git, python3 ≥ 3.9, yq v4, jq, gh, and the agent CLIs to be used. `bin/factory-doctor` checks them and each enabled product's access; the `factory-get-ready` skill sets up what is missing.

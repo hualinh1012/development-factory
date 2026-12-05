@@ -114,6 +114,14 @@ class Worker:
         repo = self.repo_of(ticket)
         return not repo or self.ws.repo_pr_ready(repo) == "factory"
 
+    def base_of(self, ticket, repo):
+        """The branch a ticket's work targets: its parent's branch, named after the parent's id, when the
+        repo sets `subtask_branch: parent` and the ticket has a parent; else the repo's `branch`."""
+        r = self.ws.repo(repo or "") or {}
+        if r.get("subtask_branch") == "parent" and ticket.get("parent"):
+            return str(ticket["parent"])
+        return r.get("branch") or "main"
+
     def repo_of(self, ticket):
         for r in reversed(self.reports(ticket)):
             if r.get("repo") and self.ws.repo(r["repo"]):
@@ -209,7 +217,8 @@ class Worker:
         if not todo:
             return {"label": "merged", "outcome": "handed-on", "links": dict(links, pr=live[-1][0]),
                     "summary": "A person merged every PR of this ticket: " + ", ".join(u for u, _ in live) + "."}, None
-        base = (self.ws.repo(self.repo_of(ticket) or "") or {}).get("branch")
+        repo = self.repo_of(ticket)
+        base = self.base_of(ticket, repo) if self.ws.repo(repo or "") else None
         wrong = [f"{u} targets `{i['base']}`" for u, i in todo if base and i["base"] and i["base"] != base]
         if wrong:
             return {"label": "needs-human", "outcome": "to-human", "links": links,
@@ -272,9 +281,15 @@ class Worker:
 
     def claim_one(self, ticket_id=None):
         inp, wk = self.sdef["input"][0], self.sdef["working"][0]
-        cands = self.tracker.list(inp, limit=20)
-        if ticket_id:
-            cands = [t for t in cands if t["id"] == str(ticket_id)]
+        if ticket_id and inp != "none":
+            # Read a named ticket directly: a queue search can lag a label change (Jira's index)
+            # or stop at the limit. Intake (none) keeps the search, which applies the intake rule.
+            t = self.tracker.get(ticket_id)
+            cands = [t] if t.get("state", "open") == "open" and t["status"] == inp else []
+        else:
+            cands = self.tracker.list(inp, limit=20)
+            if ticket_id:
+                cands = [t for t in cands if t["id"] == str(ticket_id)]
         for t in cands:
             if self.tracker.claim(t["id"], inp, wk, self.step, self.run):
                 return self.tracker.get(t["id"])
@@ -298,6 +313,15 @@ class Worker:
             if cycles >= self.ws.policy.limits["review_cycles"]:
                 return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
                                              "summary": f"Review loop cap reached ({cycles} fix cycles)."}, inp)
+        if self.step == "L3":
+            # an agent may only implement eligible sizes (BR-13): stop a larger ticket before a design run
+            size = self.tracker.size(ticket)
+            if size and size not in self.ws.policy.eligible_sizes:
+                return self.hand_on(ticket, {"outcome": "to-human", "label": "needs-human",
+                                             "summary": f"The ticket is size {size}; agents take only "
+                                                        f"{'/'.join(self.ws.policy.eligible_sizes)}. A person "
+                                                        f"implements it, re-sizes it, or splits it into smaller "
+                                                        f"tickets."}, inp)
         if self.step == "L5":
             try:
                 r, self.review_pr = self.before_review(ticket)
@@ -365,7 +389,10 @@ class Worker:
         """The run's own worktree: the PR's head for L5 and L6, the base branch for the rest. Steps that
         read a PR also get its reviews, comments and inline threads as pr-review.json."""
         src = self.ws.repo_dir(info["repo"])
-        base = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
+        base = self.base_of(ticket, info["repo"])
+        branch = (self.ws.repo(info["repo"]) or {}).get("branch") or "main"
+        if base != branch:
+            workdir.ensure_branch(src, base, branch)
         url, pr, pr_url = None, None, None
         if self.step in ("L5", "L6", "L7"):
             url = self.review_pr or self.pr_of(ticket)
@@ -536,7 +563,8 @@ class Worker:
             raise StepError(f"{field}: {e.strerror}") from e
 
     # ------------------------------------------------------------ hand on / fail
-    def hand_on(self, ticket, r, label_before, info=None):
+    def hand_on(self, ticket, r, label_before, info=None, marks=()):
+        """`marks`: extra worker markers for the report comment (never from the agent's result)."""
         tid = ticket["id"]
         lab, summary = r["label"], plain(r.get("summary", "")).strip()
         extra, notes = {}, []
@@ -607,11 +635,11 @@ class Worker:
         text, data = report.build(self.step, self.run, self.mode, r.get("outcome", "handed-on"), label_before, lab,
                                   summary, agent=self.agent if info else None, model=model,
                                   links=r.get("links"), created=created,
-                                  duration_s=int(time.time() - self.started), repo=repo, extra=extra)
-        if r.get("comment"):
-            # marked, so nobody's reader takes it for a person's answer
-            self.tracker.comment(tid, disclosed(r["comment"]) + "\n\n" + markers.fmt("note", step=self.step, run=self.run))
-        self.tracker.comment(tid, text)
+                                  duration_s=int(time.time() - self.started), repo=repo, extra=extra,
+                                  details=disclosed(r["comment"]) if r.get("comment") else None,
+                                  size=r.get("size") if self.step == "L2" else None)
+        self.tracker.comment(tid, text + "".join(m + "\n" for m in marks))   # one comment per run: the report carries the agent's text
+        self.tracker.drop_claims(tid, self.run)
         if lab in ("done", "wontfix"):
             self.tracker.close(tid, lab)
         else:
@@ -621,7 +649,7 @@ class Worker:
         self._runlog(tid, r.get("outcome", "handed-on"), lab, model=model, repo=repo)
         self._cleanup(info)
         return {"outcome": r.get("outcome", "handed-on"), "ticket": tid, "label": lab, "run": self.run,
-                "created": created}
+                "created": created, "summary": (r.get("summary") or "").strip().split("\n")[0]}
 
     def _needs_review(self, url):
         i = githost.for_url(url).pr_info(url)
@@ -641,7 +669,7 @@ class Worker:
             r["reason"] = reason
             return r
         facts = self.run_facts(info)
-        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n, outcome=outcome,
+        self.tracker.release(tid, inp, self.step, self.run, reason, attempt=n, limit=self.max_attempts(), outcome=outcome,
                              model_name=facts.get("model_name"),
                              cost_usd=(facts.get("usage") or {}).get("cost_usd"))
         _, data = report.build(self.step, self.run, self.mode, outcome, None, inp, reason, agent=self.agent,
@@ -794,7 +822,7 @@ class Worker:
         if not cmd:
             return {"label": "ready-to-deploy", "outcome": "handed-on",
                     "summary": f"Repo {repo} defines no e2e or test command; nothing to run."}
-        src, base = self.ws.repo_dir(repo), r.get("branch") or "main"
+        src, base = self.ws.repo_dir(repo), self.base_of(ticket, repo)
         sha = workdir.resolve(src, base)
         at = f"{base}@{sha[:7]}"
         for pr in self.prs_of(ticket) or self.find_prs(ticket):
@@ -868,11 +896,10 @@ class Worker:
                 ids = ",".join(t["id"] for t in batch)
                 for t in batch:
                     if ok:
-                        self.tracker.comment(t["id"], markers.fmt("batch", id=bid, tickets=ids))
                         self.hand_on(t, {"label": "deployed", "outcome": "handed-on",
                                          "summary": f"Deployed in batch `{bid}` with "
                                                     f"{', '.join(self.tracker.ref(x['id']) for x in batch)}."},
-                                     "ready-to-deploy")
+                                     "ready-to-deploy", marks=[markers.fmt("batch", id=bid, tickets=ids)])
                         out["deployed"].append(t["id"])
                     else:
                         out["failed"].append(t["id"])

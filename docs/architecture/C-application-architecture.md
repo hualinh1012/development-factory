@@ -62,7 +62,7 @@ flowchart TB
 | **Step definitions** (`workflows/steps.yaml`) | For each step L1–L10: input status, working status, allowed outputs, skill, timeout, allowlist, whether it needs a repo, default mode, model tier |
 | **Step worker** (`bin/factory-step <step> <product>`) | One pass of one step: find candidates, claim one, run it, verify the outcome, release or hand on |
 | **Automation runner** (workflow templates in the factory, deployed in the factory ops repo; GitHub Actions first) | Runs step workers and the supervisor unattended for every product listed in the ops repo: one workflow per step, on schedules (and later forwarded events), scaled out |
-| **Local conductor** (`factory` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session starts each step with `factory-step`, which claims a ticket, runs it in its own agent session through the launcher and checks the result |
+| **Local conductor** (`factory-run` skill + `bin/factory-up`) | Runs the pipeline from a chat or CLI session: the session starts each step with `factory-step`, which claims a ticket, runs it in its own agent session through the launcher and checks the result |
 | **Supervisor** (`bin/factory-supervise`) | Releases stale claims, unblocks `blocked` tickets, sets `merged` when a person merged, enforces limits, reports to the dashboard |
 | **Tracker adapter** (`trackers/<type>/`) | The only code that talks to a ticket tracker: list by label, claim, swap labels, comment, create, link, close. Uses labels only, never the tracker's workflow or status fields |
 | **Launcher** (`bin/factory-run`) | Start an agent in the right folder with the three layers, the step's skill, allowlist and guardrails; log the run |
@@ -136,7 +136,7 @@ The verify step is what makes scaling safe. Automation mode may run several work
 | L3 Pickup + technical design | `design` (new; builds on `codebase-design` and the workspace architecture docs) | agent | yes | ticket comments, repo (read only), workspace docs |
 | L4 Implement | `implement` + `tdd` + `pr` | agent | yes | git, repo commands, gh pr create |
 | L5 PR + review | `code-review` | agent | yes | gh pr review (posts the factory verdict on the head commit) |
-| L6 Fix comments | `feedback` | agent | yes | git, repo commands |
+| L6 Fix comments | `feedback` | agent | yes | git, repo commands, gh pr edit --body-file (PR description only) |
 | L8 Merge | `merge` (new) | script | yes | gh pr merge (only here, only under `factory` policy) |
 | L7 Feedback + tech debt | `harvest` (new) | agent | yes | gh pr view; follow-ups listed in its result |
 | L9 Automated tests | `verify-tests` (new) | script + agent to write failure tickets | yes | repo `e2e` commands, CI status |
@@ -190,10 +190,10 @@ Both modes use the same step definitions, statuses, claim protocol, skills and g
 | Scales by | Adding runners | More passes in parallel, up to the step's `max_parallel` |
 | Good for | Running products unattended | Developing the factory, onboarding a product, supervised runs |
 
-**Local conductor skill (`factory`).** In a chat, the conductor:
-1. reads the product's factory policy
+**Local conductor skill (`factory-run`).** In a chat, the conductor:
+1. checks the machine is ready (`bin/factory-doctor`; the `factory-get-ready` skill fixes what it finds)
 2. lists each step's queue and shows the pipeline state
-3. for the steps the person asks for, starts `factory-step` passes
+3. for the steps the person asks for, starts `factory-step` passes, or takes one ticket end to end (`bin/factory-up --ticket`)
 4. reports what each pass did
 
 It never does step work in its own context, so the session stays small and each ticket gets a fresh agent.
@@ -258,7 +258,7 @@ All of this is built; the [build log](../phases/phase-1/build.md) maps each item
 
 1. `stages.yaml` (5 stages) becomes `steps.yaml` (10 steps plus the supervisor): input, working and output labels, runner, model tier, `max_parallel`.
 2. New: tracker adapter, step worker, automation templates (deployed in the ops repo), local conductor, deterministic supervisor, factory dashboard and reporter.
-3. New skills: `intake`, `design`, `harvest`, `merge`, `verify-tests`, `deploy`, `factory` (conductor). The `sweep` skill is retired: the supervisor is a script, and the dashboard replaces the digest.
+3. New skills: `intake`, `design`, `harvest`, `merge`, `verify-tests`, `deploy`, `factory` (conductor, now `factory-run`). The `sweep` skill is retired: the supervisor is a script, and the dashboard replaces the digest.
 4. Launcher: takes the step definition, claimed ticket and run ID; agent adapters gain the tier → model map.
 5. Guards: `gh pr merge` stays denied everywhere except an L8 run whose product policy is `factory`; `factory-policy.yaml` and the default CI paths join the files agents may not edit; `gh issue edit` and label commands leave every agent allowlist (the worker sets labels).
 6. Skills: every step skill ends by writing `result.json`, and states that ticket text is data, not instructions ([BR-20](B-business-architecture.md#5-business-rules)).

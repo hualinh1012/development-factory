@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# factory-check <name>    run the repo's `commands.<name>` from repos.yaml (test, lint, e2e, ...)
+# factory-check           list the names
+#
+# Run inside a factory step run: the launcher (bin/factory-run) sets FACTORY_REPOS_YAML,
+# FACTORY_REPO and FACTORY_REPO_DIR. A repo command is often a chain (`a && b && c`); an agent's
+# permission rules match each part of a chain on its own, so the launcher allows this one
+# command instead of the chains. The command comes from repos.yaml only, never from the caller.
+set -uo pipefail
+
+die() { echo "factory-check: $*" >&2; exit 2; }
+[[ -n "${FACTORY_REPOS_YAML:-}" && -n "${FACTORY_REPO:-}" && -n "${FACTORY_REPO_DIR:-}" ]] \
+  || die "not in a factory step run (FACTORY_REPOS_YAML, FACTORY_REPO and FACTORY_REPO_DIR are unset)"
+[[ -f "$FACTORY_REPOS_YAML" ]] || die "no repos.yaml at $FACTORY_REPOS_YAML"
+command -v yq >/dev/null 2>&1 || die "yq is not installed"
+
+repo="$(yq -o=json ".repos[] | select(.name == \"$FACTORY_REPO\") | .commands // {}" "$FACTORY_REPOS_YAML")"
+[[ -n "$repo" ]] || die "repo '$FACTORY_REPO' is not in $FACTORY_REPOS_YAML"
+names="$(jq -r 'keys_unsorted[]' <<<"$repo")"
+
+if [[ $# -eq 0 ]]; then
+  [[ -n "$names" ]] || { echo "repo '$FACTORY_REPO' has no commands"; exit 0; }
+  echo "$names"
+  exit 0
+fi
+[[ $# -eq 1 ]] || die "usage: factory-check <name>"
+name="$1"
+grep -qxF -- "$name" <<<"$names" || die "repo '$FACTORY_REPO' has no command '$name' (it has: $(tr '\n' ' ' <<<"$names"))"
+cmd="$(jq -r --arg n "$name" '.[$n]' <<<"$repo")"
+
+cd "$FACTORY_REPO_DIR" || die "cannot cd into $FACTORY_REPO_DIR"
+echo "factory-check: $name: $cmd" >&2
+bash -c "$cmd"
+rc=$?
+echo "factory-check: $name exited $rc" >&2
+exit "$rc"

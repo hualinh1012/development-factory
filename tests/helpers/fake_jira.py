@@ -90,10 +90,13 @@ def status_obj(i):
     return {"name": i.get("status", "To Do"), "statusCategory": {"key": i.get("category", "new")}}
 
 
-def comment_obj(c):
-    return {"id": str(c["id"]), "body": c.get("body", ""),
-            "author": {"displayName": c.get("author", "factory"), "accountId": "acc-1"},
-            "created": c.get("created", "2020-01-01T00:00:00.000+0000")}
+def comment_obj(c, props=False):
+    o = {"id": str(c["id"]), "body": c.get("body", ""),
+         "author": {"displayName": c.get("author", "factory"), "accountId": "acc-1"},
+         "created": c.get("created", "2020-01-01T00:00:00.000+0000")}
+    if props:   # like Jira: only with expand=properties
+        o["properties"] = c.get("properties", [])
+    return o
 
 
 def fields(i, want):
@@ -101,6 +104,7 @@ def fields(i, want):
          "status": status_obj(i), "created": i.get("created", "2020-01-01T00:00:00.000+0000"),
          "updated": i.get("updated", "2020-01-01T00:00:00.000+0000"),
          "resolution": {"name": i["resolution"]} if i.get("resolution") else None,
+         "parent": {"key": i["parent"]} if i.get("parent") else None,
          "comment": {"comments": [comment_obj(c) for c in i.get("comments", [])], "startAt": 0,
                      "maxResults": 1048576, "total": len(i.get("comments", []))}}
     return {k: v for k, v in f.items() if not want or k in want}
@@ -180,11 +184,14 @@ class H(BaseHTTPRequestHandler):
             cs = i.get("comments", [])
             at, mx = int(q.get("startAt", ["0"])[0]), int(q.get("maxResults", ["50"])[0])
             return self._send(200, {"startAt": at, "maxResults": mx, "total": len(cs),
-                                    "comments": [comment_obj(c) for c in cs[at:at + mx]]})
+                                    "comments": [comment_obj(c, "properties" in q.get("expand", [""])[0])
+                                                 for c in cs[at:at + mx]]})
         if sub == "/comment" and method == "POST":
             ids = [int(c["id"]) for x in issues for c in x.get("comments", [])]
             c = {"id": str(1 + max(ids or [10000])), "body": body["body"], "author": "factory",
                  "created": "2020-01-02T00:00:00.000+0000"}
+            if body.get("properties"):
+                c["properties"] = body["properties"]
             i.setdefault("comments", []).append(c)
             save(issues)
             return self._send(201, comment_obj(c))

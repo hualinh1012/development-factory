@@ -450,6 +450,16 @@ class Checker:
                 deny(f"gh {top[0]} {top[1]} is not allowed in factory runs; the step worker changes ticket state")
             if top[1] == "edit" and any(a.split("=", 1)[0] in ("--add-label", "--remove-label") for a in args):
                 deny("agents may not change labels; end the run with result.json and the worker sets the label")
+            if top == ["pr", "edit"]:
+                opts = [a.split("=", 1)[0] for a in args if a.startswith("-")]
+                if not opts or any(o not in ("--body-file", "-F") for o in opts):
+                    deny("in factory runs gh pr edit may only replace the PR description (--body-file)")
+            if top == ["pr", "review"]:
+                # the verdict is the worker's signed comment, never a GitHub approve or request-changes
+                opts = [a.split("=", 1)[0] for a in args if a.startswith("-")]
+                if not any(o in ("--comment", "-c") for o in opts) or \
+                        any(o not in ("--comment", "-c", "--body", "-b", "--body-file", "-F") for o in opts):
+                    deny("in factory runs gh pr review may only post a comment (--comment with --body or --body-file)")
             if top[1] == "create" and any(a.split("=", 1)[0] in ("--label", "-l") for a in args) and top[0] == "issue":
                 deny("agents may not create labelled tickets; list them in result.json create_tickets")
         if "api" in words and any(re.search(r"/(labels|issues/\d+/labels)\b", a) or
