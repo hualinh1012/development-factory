@@ -136,7 +136,7 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git add", "git commit", "git switch -c", "git push -u origin"]
+    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git add", "git mv", "git rm", "git commit", "git switch -c", "git push -u origin"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
     host_commands: {github: ["gh pr create", "gh pr view"], gitlab: ["glab mr create --draft", "glab mr view"]}
   L5:
@@ -174,9 +174,9 @@ steps:
     max_parallel: 2
     repo_commands: true
     token: {issues: write, contents: write, pull_requests: write}
-    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git commit", "git push"]
+    commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git mv", "git rm", "git commit", "git push"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
-    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit --body-file"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L8:
     name: Merge
     input: [approved]

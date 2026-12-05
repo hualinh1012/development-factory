@@ -470,3 +470,13 @@ test_pager_editor_noops_allowed_in_run() {
     assert_exit 2 _run_cmd "$c"
   done
 }
+test_gh_pr_edit_in_run_only_replaces_the_description() {
+  _repo_with_origin
+  assert_exit 0 _run_cmd "gh pr edit --body-file body.md 12"
+  assert_exit 0 _run_cmd "gh pr edit 12 -F body.md"
+  assert_exit 2 _run_cmd "gh pr edit --body-file body.md --base main 12"
+  assert_exit 2 _run_cmd "gh pr edit --body-file body.md --add-label approved 12"
+  assert_exit 2 _run_cmd "gh pr edit --title x 12"
+  assert_exit 2 _run_cmd "gh pr edit 12"
+  assert_exit 0 _git_cmd "gh pr edit --base main 12"
+}
