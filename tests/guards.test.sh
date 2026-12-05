@@ -480,3 +480,17 @@ test_gh_pr_edit_in_run_only_replaces_the_description() {
   assert_exit 2 _run_cmd "gh pr edit 12"
   assert_exit 0 _git_cmd "gh pr edit --base main 12"
 }
+test_gh_pr_review_in_run_only_comments() {
+  _repo_with_origin
+  # the PR number may come first: the allowlist entry is the bare command, the guard checks the flags
+  assert_exit 0 _run_cmd "gh pr review 12 --comment --body-file review.md"
+  assert_exit 0 _run_cmd "gh pr review --comment --body-file review.md 12"
+  assert_exit 0 _run_cmd "gh pr review 12 -c -b ok"
+  assert_exit 0 _run_cmd "gh pr review 12 --comment --body=ok"
+  assert_exit 2 _run_cmd "gh pr review 12 --approve"
+  assert_exit 2 _run_cmd "gh pr review 12 --request-changes --body x"
+  assert_exit 2 _run_cmd "gh pr review 12 --comment --approve"
+  assert_exit 2 _run_cmd "gh pr review 12 -a"
+  assert_exit 2 _run_cmd "gh pr review 12"
+  assert_exit 0 _git_cmd "gh pr review 12 --approve"
+}

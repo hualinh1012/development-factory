@@ -157,7 +157,7 @@ steps:
     token: {issues: write, contents: read, pull_requests: write}
     commands: ["git rev-parse --show-toplevel", "git diff", "git log", "git fetch"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
-    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr review --comment", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr review", "gh pr comment"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L6:
     name: Fix comments
     input: [changes-requested]
@@ -176,7 +176,7 @@ steps:
     token: {issues: write, contents: write, pull_requests: write}
     commands: ["git rev-parse --show-toplevel", "git status", "git diff", "git log", "git fetch", "git switch", "git merge", "git add", "git mv", "git rm", "git commit", "git push"]
     tracker_commands: {github: ["gh issue view"], local: [], jira: []}
-    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit --body-file"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
+    host_commands: {github: ["gh pr view", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit"], gitlab: ["glab mr view", "glab mr diff", "glab ci status", "glab ci view", "glab mr note"]}
   L8:
     name: Merge
     input: [approved]

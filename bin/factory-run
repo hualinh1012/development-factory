@@ -161,7 +161,7 @@ CTX="$TMP/context.md"
     echo "- Follow the step skill: $FACTORY/.agents/skills/$(jq -r '.skill' <<<"$STEP_JSON")/SKILL.md"
     echo "- Allowed commands: $(printf '%s; ' "${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}")"
     [[ -z "${REPO_CHECKS:-}" ]] || echo "- The repo's checks ($REPO_CHECKS): run each as \`$FACTORY/bin/factory-check <name>\`, never the chain it stands for. With no name it lists them."
-    echo "- Shell: one allowed command per call. No \`\$(…)\`, backticks, or chains with commands not listed (a refused part refuses the whole call). An allowed command matches by how the call starts, so put its listed flags right after it and the PR number last (\`gh pr review --comment --body-file <file> <pr>\`, not \`gh pr review <pr> --comment\`). A refusal is about that one call: run it again in an allowed form, and go on. Read and search with your file tools, not \`cat\`, \`sed\`, \`grep\`, \`ls\`."
+    echo "- Shell: one allowed command per call. No \`\$(…)\`, backticks, or chains with commands not listed (a refused part refuses the whole call). An allowed command matches by how the call starts, so put its listed flags right after it (\`git push -u origin <branch>\`, not \`git push <branch> -u origin\`). A refusal is about that one call: run it again in an allowed form, and go on. Read and search with your file tools, not \`cat\`, \`sed\`, \`grep\`, \`ls\`."
     [[ "$STEP_EDIT" != true ]] || echo "- Commit and PR text: write it to a file in the result folder, then \`git commit -F <file>\` and \`--body-file <file>\`. A PR says \`Refs #<ticket>\`, never \`Closes\`/\`Fixes\`/\`Resolves\`."
     if [[ -n "$REPO" ]]; then
       # the guard refuses edits to these during the run; a change that needs one is a person's work
