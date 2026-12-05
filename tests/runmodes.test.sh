@@ -35,6 +35,21 @@ test_doctor_ready_with_warnings_only() {
   assert_eq true "$("$DOC" --offline --json | jq -r .ready)"
 }
 
+test_doctor_checks_the_agent_is_signed_in() {
+  _setup
+  local out; out="$("$DOC" --offline)"
+  assert_contains "$out" "agent claude sign-in"
+}
+
+test_doctor_fails_when_the_agent_is_signed_out_and_names_the_fix() {
+  _setup
+  local out rc=0; out="$(FAKE_LOGGED_IN=false "$DOC" --offline)" || rc=$?
+  assert_eq 1 "$rc"
+  assert_contains "$out" "agent claude sign-in"
+  assert_contains "$out" "claude auth login"
+  assert_contains "$out" "not ready"
+}
+
 test_doctor_fails_on_missing_hooks_and_names_the_fix() {
   _setup
   git -C "$WS/repos/api" config --unset core.hooksPath

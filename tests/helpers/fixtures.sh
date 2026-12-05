@@ -74,6 +74,9 @@ fake_agent() {
   mkdir -p "$1"
   cat > "$1/claude" <<'SH'
 #!/usr/bin/env bash
+if [[ "${1:-} ${2:-}" == "auth status" ]]; then
+  printf '{"loggedIn": %s, "authMethod": "claude.ai"}\n' "${FAKE_LOGGED_IN:-true}"; exit 0
+fi
 printf '%s\n' "$@" > "${FAKE_ARGV:-/dev/null}"
 env > "${FAKE_ENV:-/dev/null}"
 [[ -n "${FAKE_RESULT:-}" ]] && printf '%s' "$FAKE_RESULT" > "$FACTORY_RESULT_DIR/result.json"

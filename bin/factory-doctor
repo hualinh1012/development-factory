@@ -73,7 +73,24 @@ class Doctor:
         rc, out = _run(["bash", "-c", 'source "$1"; agent_bin; agent_install_hint', "_", prof])
         lines = out.splitlines()
         binary, hint = (lines + ["", ""])[:2]
-        self.tool(binary, True, hint)
+        if not self.tool(binary, True, hint):
+            return
+        self.agent_signed_in(name, prof)
+
+    def agent_signed_in(self, name, prof):
+        # same environment as a run: factory-run drops the chat's session variables first
+        script = ('source "$1"; declare -F agent_auth_check >/dev/null || exit 3; '
+                  'if declare -F agent_unset_env >/dev/null; then unset $(agent_unset_env); fi; '
+                  'agent_auth_check')
+        rc, _ = _run(["bash", "-c", script, "_", prof])
+        if rc == 3:
+            return
+        if rc == 0:
+            self.add("machine", f"agent {name} sign-in", "ok", "signed in")
+            return
+        _, hint = _run(["bash", "-c", 'source "$1"; declare -F agent_login_hint >/dev/null && agent_login_hint', "_", prof])
+        self.add("machine", f"agent {name} sign-in", "fail",
+                 "not signed in: every step run would exit with no result", hint or f"sign {name} in")
 
     def signing_key(self):
         if os.environ.get("FACTORY_SIGNING_KEY"):

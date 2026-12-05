@@ -11,6 +11,9 @@ agent_unset_env() {
     CLAUDE_CODE_SIMPLE CLAUDE_CODE_SESSION_ATTENDED"
 }
 agent_install_hint() { echo "curl -fsSL https://claude.ai/install.sh | bash"; }
+# headless runs need a sign-in that still works: an expired one makes every run exit 1 with no result
+agent_auth_check() { claude auth status --json 2>/dev/null | jq -e '.loggedIn == true' >/dev/null; }
+agent_login_hint() { echo "claude auth login (or run claude and type /login)"; }
 
 agent_build_args() {
   local mode="$1"

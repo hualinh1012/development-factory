@@ -3,6 +3,9 @@
 
 agent_bin() { echo codex; }
 agent_install_hint() { echo "npm install -g @openai/codex"; }
+# not yet run locally: `codex login status` exits non-zero when signed out (Codex CLI docs)
+agent_auth_check() { codex login status >/dev/null 2>&1; }
+agent_login_hint() { echo "codex login"; }
 
 agent_build_args() {
   local mode="$1" preamble
